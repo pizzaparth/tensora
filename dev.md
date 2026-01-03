@@ -1,0 +1,303 @@
+# Tensora: development plan
+
+Requirements live in [Tensora.md](Tensora.md). This file records what gets built, in what order, and how far along it is.
+
+**Status:** planning complete, no code yet. **Next:** M0.
+
+## 1. What it is
+
+Tensora is a small deep-learning framework written from scratch: a Rust tensor and autodiff engine with a PyTorch-style Python API on top. Everything runs locally on the user's machine. The website only presents the project.
+
+It has three surfaces:
+
+| Surface | Role | Size |
+|---|---|---|
+| Python library | The product. Define, train, evaluate, save and load models. | Main effort |
+| CLI | Local entry point: `tensora demo`, `tensora inspect` and `tensora gradcheck`. | Three commands |
+| Landing page | Shows what the project is and how to install it. Runs no Tensora code. | One static page, high visual ambition |
+
+### What should impress a reviewer
+
+1. The autodiff engine is original, and every differentiable op is checked against finite differences.
+2. The compiled Rust core sits behind a clean, typed Python API.
+3. After install, one command (`tensora demo`) trains a real network locally and shows the result.
+4. Benchmarks are honest, including the cases where NumPy or PyTorch is faster.
+5. Tests, CI, typed APIs and short design notes are in place.
+6. The landing page is memorable, and its centrepiece is real data from a Tensora training run.
+
+### Out of scope
+
+Distributed training, mixed precision, a JIT compiler, ONNX import, transformers, higher-order gradients, a browser playground, a WebAssembly build, user accounts, and any server.
+
+## 2. Tech stack
+
+| Layer | Choice | Reason |
+|---|---|---|
+| Core | Rust (stable) | Fast and memory-safe, with simple packaging into Python wheels. |
+| CPU parallelism | `rayon`, optional feature | Simple data parallelism for large kernels. |
+| Python bindings | PyO3 + `maturin` | Standard Rust-to-Python route. PyO3 0.30 supports the local Python 3.15. |
+| Python layer | Python 3.11+, NumPy | NumPy is used for data interchange only, never for the maths. |
+| CLI | `argparse` and `rich` | Live training progress in the terminal. |
+| Landing page | React + TypeScript, built with Vite | One React app, exported as static files. |
+| Landing page 3D | Three.js through React Three Fiber, custom GLSL shaders | Renders the loss landscape. MIT licensed. |
+| Landing page motion | Motion | Links scroll position to the camera and type. MIT licensed. |
+| Tests | `cargo test`, `pytest`, `hypothesis` | PyTorch is a test-only reference and never a runtime dependency. |
+| Lint and types | `clippy`, `rustfmt`, `ruff`, `mypy`, `tsc` | Enforced in CI. |
+| CI and hosting | GitHub Actions, GitHub Pages | Free for public repositories. |
+| GPU (stretch) | `wgpu` | One compute backend for Metal, Vulkan and DirectX 12. |
+
+The kernels are written by hand. A BLAS or `matrixmultiply` may appear in benchmarks as a comparison, but not in the engine.
+
+**Package name:** `tensora` is already taken on PyPI by an unrelated tensor library. The distribution name is `tensora-dl`, which was free when checked. The import name stays `tensora`.
+
+## 3. Architecture
+
+```text
+   CLI (demo, inspect, gradcheck)
+                 |
+   Python API (nn, optim, data, train)
+                 |
+         tensora-py (PyO3)
+                 |
+           tensora-core
+   autograd -> ops -> Backend trait -> kernels
+                 |
+   tensor (shape, strides, dtype, device)
+                 |
+              storage
+```
+
+```text
+tensora/
+  crates/
+    tensora-core/    storage, tensor, ops, autograd, backend, serialize
+    tensora-py/      PyO3 bindings
+  python/tensora/    nn, optim, data, train, metrics, cli, demos
+  tests/             Python tests: gradcheck, reference, learning, round trip
+  examples/          xor.py, spiral.py, mnist_mlp.py, mnist_cnn.py
+  scripts/           export_landscape.py, which produces the landing page data
+  benchmarks/        kept separate from correctness tests
+  web/               landing page (React)
+  docs/              tutorial, design notes, file format spec
+```
+
+Dependencies point downward only. The core knows nothing about Python or `nn`. The landing page only reads exported data files.
+
+### Key decisions
+
+- **Tensor:** reference-counted storage plus shape, strides and offset. Reshape, transpose and slicing return views where the layout allows it, and copy otherwise.
+- **Dtypes:** `f32` (default), `f64` (used for gradient checks), `i64` (indices) and `bool` (masks). Mixing dtypes is an error; there is no silent promotion.
+- **Autodiff:** dynamic reverse mode. Each result keeps its parents and a backward function. `backward()` walks the graph in reverse topological order and accumulates into leaves.
+- **Graph lifetime:** the graph is freed after `backward()` unless `retain_graph=True`. A second call on a freed graph raises a clear error.
+- **Mutation:** in-place updates are allowed only under `no_grad()`. This removes a whole class of stale-gradient bugs.
+- **Broadcasting:** the backward pass sums over broadcast dimensions through one shared `unbroadcast` helper.
+- **Layers and optimizers in Python:** they are readable there and need no extra Rust. Losses with stability concerns, such as cross-entropy from logits, use a fused `log_softmax`.
+- **Backend trait:** kernels sit behind it from the first milestone, so a GPU backend does not change the public API.
+- **Errors:** messages name the op and both shapes, for example `matmul: inner dimensions differ: (32, 10) x (12, 4)`.
+- **Randomness:** one seeded generator controls initialization, dropout and shuffling. The same seed on the same platform and version gives the same run.
+
+### File format (`.tnsr`)
+
+Magic bytes, a format version, a JSON header (names, shapes, dtypes, offsets, metadata), then raw little-endian data. It holds model, optimizer and training state. Loading validates every offset and never executes code, unlike pickle.
+
+## 4. Running it locally, and the landing page
+
+### Local use
+
+```bash
+pip install tensora-dl
+tensora demo spiral
+```
+
+| Command | What it does |
+|---|---|
+| `tensora demo spiral` | Trains a small MLP with live loss and accuracy, draws the decision boundary in the terminal, and saves the model |
+| `tensora demo mnist` | Downloads MNIST once, trains the CNN, and prints test accuracy with sample predictions |
+| `tensora inspect model.tnsr` | Lists the layers, shapes, dtypes and metadata in a saved file |
+| `tensora gradcheck` | Runs the gradient checks on every differentiable op |
+
+After the one-time install and the MNIST download, everything works offline.
+
+### Landing page
+
+**Concept: scrolling is gradient descent.** The whole page is one 3D loss landscape, measured from a real Tensora training run. The visitor starts on a high ridge. Scrolling moves the camera down the path the optimizer actually took, and the page ends at the minimum with the install command.
+
+```text
+ high loss   /\      Hero: name, one-line pitch, full-screen terrain
+            /  \_    Code: a complete model in about ten lines
+           /     \   Autodiff: graph runs forward, then gradients flow back
+                  \_ Proof: gradient checks and benchmark results
+ low loss           \__.__  Install command, GitHub, docs
+```
+
+**What makes it work**
+
+- **One continuous shot.** There are no separate section backgrounds. Text is anchored beside the path as the camera passes.
+- **The page colour is the loss.** Terrain and background share one scale, from pale ice at high loss to deep ultramarine at the minimum. Contour lines are drawn in the shader.
+- **A live loss readout.** It shows the recorded loss at the current point on the path, so scroll progress has a real meaning.
+- **Type that responds to slope.** Headlines use a variable-width font that stretches on steep ground and settles on flat ground.
+- **The backward pass.** In the autodiff section the camera stops, the graph lights up from inputs to loss, then gradients travel back along the same edges.
+- **One thing to touch.** Clicking the terrain drops a ball that rolls downhill on the precomputed surface. This is a visual detail, not a playground.
+
+**Visual system**
+
+| Token | Value | Use |
+|---|---|---|
+| Ice | `#E9EEF7` | Highest loss, opening background |
+| Lilac | `#B7A6F2` | Upper slopes |
+| Magenta | `#E0368C` | Steep middle |
+| Ultramarine | `#1B1FA8` | Minimum, closing background |
+| Ink | `#12104A` | Text on light ground |
+| Marker | `#FFD23F` | Optimizer path and ball only |
+
+Type: Anybody (variable width) for headlines, Hanken Grotesk for text, and Martian Mono for code only. Text is left-aligned throughout. Everything other than the terrain stays quiet: no cards, no gradient text, no fade-in on every section.
+
+**Real data.** `scripts/export_landscape.py` takes the recorded weights from the spiral run, finds the two main directions of the training path, and evaluates the loss on a grid around it. The page notes that this is a 2D slice of a higher-dimensional surface. A mathematical stand-in may be used during development but must not ship.
+
+**Quality floor**
+
+- All text is prerendered HTML, readable before or without WebGL.
+- 3D code loads after the text. Phones get a lower-resolution terrain.
+- Reduced motion, or no WebGL, gives a still render of the landscape and normal scrolling.
+- Scrolling is never hijacked. Keyboard navigation and text contrast hold at every depth.
+
+## 5. Testing
+
+| Kind | Proves |
+|---|---|
+| Unit | Op results, views, broadcasting edge cases, error messages |
+| Gradient check | Analytic gradients match central differences in `f64` |
+| Property-based | Random shapes agree with NumPy |
+| Reference | Selected layers, losses and optimizers agree with PyTorch |
+| Learning | XOR and spirals reach a fixed accuracy threshold |
+| Round trip | Resuming from a checkpoint matches an uninterrupted run |
+| Determinism | Two runs with one seed match exactly |
+
+CI runs the Rust, Python and landing page jobs in parallel. Benchmarks are run by hand on a named machine and never gate CI.
+
+## 6. Milestones and progress
+
+Mark an item done only when its tests pass. A milestone is done when its exit check passes.
+
+| Milestone | State |
+|---|---|
+| M0 Setup | Not started |
+| M1 Tensor core | Not started |
+| M2 Autodiff | Not started |
+| M3 Python API and layers | Not started |
+| M4 Training and persistence | Not started |
+| M5 Convolution and MNIST | Not started |
+| M6 Local demos and landing page | Not started |
+| M7 Performance and release | Not started |
+| M8 GPU (stretch) | Not started |
+
+### M0: Setup
+- [ ] Install the Rust toolchain and `maturin`
+- [ ] Cargo workspace and Python package skeletons
+- [ ] CI for lint, types and tests
+- [ ] MIT license and first README
+
+**Exit check:** `import tensora` works and CI is green.
+
+### M1: Tensor core
+- [ ] Storage, shape, strides, dtype and device
+- [ ] Creation, seeded random fills, indexing and slicing
+- [ ] Reshape, transpose, broadcasting
+- [ ] Element-wise arithmetic and comparisons
+- [ ] Sum, mean, min, max
+- [ ] Matrix and batched matrix multiplication
+- [ ] Basic linear algebra: dot, norm, trace, solve
+- [ ] Backend trait with a CPU implementation
+
+**Exit check:** property tests agree with NumPy.
+
+### M2: Autodiff
+- [ ] Graph recording and topological traversal
+- [ ] Gradient accumulation on shared nodes
+- [ ] Backward rules for every differentiable M1 op
+- [ ] `no_grad`, `zero_grad`, `retain_graph`, explicit seed gradients for non-scalar outputs
+- [ ] `gradcheck` utility
+- [ ] Graph export to DOT and JSON
+
+**Exit check:** every differentiable op passes `gradcheck`, including broadcasting and shared subgraphs.
+
+### M3: Python API and layers
+- [ ] NumPy interchange and type stubs
+- [ ] `Module`, `Parameter`, `Sequential`
+- [ ] Linear, Dropout, Embedding, LayerNorm
+- [ ] ReLU, GELU, sigmoid, tanh, softmax
+- [ ] Xavier and He initialization
+- [ ] MSE, MAE, binary cross-entropy, cross-entropy, NLL
+- [ ] SGD with momentum and weight decay, Adam, AdamW
+- [ ] Learning-rate schedulers and gradient clipping
+
+**Exit check:** an MLP learns XOR and spirals, and optimizer steps agree with PyTorch.
+
+### M4: Training and persistence
+- [ ] `Dataset`, `DataLoader`, deterministic shuffling
+- [ ] `Trainer` with epoch and step limits, validation, early stopping
+- [ ] Accuracy, precision, recall, F1, MAE, RMSE, R²
+- [ ] `.tnsr` save and load with a written spec
+- [ ] Checkpoints covering model, optimizer, scheduler and RNG state
+- [ ] JSON Lines training logs
+- [ ] `tensora inspect` and `tensora gradcheck`
+
+**Exit check:** a resumed run matches an uninterrupted one. This completes the Definition of Done in Tensora.md, apart from documentation.
+
+### M5: Convolution and MNIST
+- [ ] Conv2d, MaxPool2d, AvgPool2d
+- [ ] BatchNorm with separate training and evaluation behaviour
+- [ ] MNIST MLP and CNN examples
+
+**Exit check:** the CNN reaches at least 98% MNIST test accuracy on CPU.
+
+### M6: Local demos and landing page
+- [ ] `tensora demo spiral`
+- [ ] `tensora demo mnist`
+- [ ] Terminal recording of the demo
+- [ ] Export the real loss landscape and optimizer path
+- [ ] Terrain shader with contours and loss colour scale
+- [ ] Scroll-driven camera, loss readout and responsive headlines
+- [ ] Forward and backward graph sequence
+- [ ] Code, proof and install sections with final copy
+- [ ] Ball interaction
+- [ ] Reduced-motion, no-WebGL, keyboard and mobile pass
+- [ ] Deploy to GitHub Pages
+
+**Exit check:** both demos run from a clean install, the page holds 60 fps on a recent laptop, and Lighthouse scores at least 90 for accessibility, best practices and SEO, and at least 80 for performance.
+
+### M7: Performance and release
+- [ ] Benchmark suite against NumPy and PyTorch CPU
+- [ ] Cache-blocked, parallel matmul
+- [ ] Buffer reuse and fused element-wise kernels, kept only if benchmarks justify them
+- [ ] Tutorial, API reference and design notes
+- [ ] README with demo GIF, benchmark table and architecture diagram
+- [ ] Wheels for macOS, Linux and Windows
+- [ ] v0.1.0 release
+
+**Exit check:** a fresh machine can install the wheel and run the quickstart from the README.
+
+### M8: Stretch
+- [ ] `wgpu` backend for element-wise ops and matmul
+- [ ] RNN or GRU layer
+- [ ] Forward-mode autodiff
+
+M8 is optional. The project counts as complete after M7.
+
+## 7. Risks
+
+| Risk | Response |
+|---|---|
+| Scope creep | M0 to M4 alone form a complete project. Cut M8 first, then the MNIST demo command. |
+| Subtle gradient bugs | No op merges without a gradient check. |
+| Slow convolution | Implement as `im2col` plus matmul, so matmul gains carry over. |
+| Landing page takes over the project | It starts after M4, when real training data exists. The ball interaction is cut first. |
+| Heavy 3D page | Lazy loading, a small terrain grid, and a still image as fallback. |
+| Python version support | Test the oldest and newest supported versions in CI. |
+
+## 8. Working rules
+
+- Keep commits small and use Conventional Commit messages (`feat:`, `fix:`, `test:`, `docs:`).
+- Update the checkboxes and status table in the same commit as the work.
+- Record any change to a key decision in section 3, with the reason.
+- Publish only benchmark numbers that were measured, along with the machine used.
