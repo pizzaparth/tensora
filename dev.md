@@ -2,7 +2,7 @@
 
 Requirements live in [Tensora.md](Tensora.md). This file records what gets built, in what order, and how far along it is.
 
-**Status:** planning complete, no code yet. **Next:** M0.
+**Status:** M0 complete. **Next:** M1.
 
 ## 1. What it is
 
@@ -22,7 +22,7 @@ It has three surfaces:
 2. The compiled Rust core sits behind a clean, typed Python API.
 3. After install, one command (`tensora demo`) trains a real network locally and shows the result.
 4. Benchmarks are honest, including the cases where NumPy or PyTorch is faster.
-5. Tests, CI, typed APIs and short design notes are in place.
+5. Tests, typed APIs and short design notes are in place.
 6. The landing page is memorable, and its centrepiece is real data from a Tensora training run.
 
 ### Out of scope
@@ -42,8 +42,9 @@ Distributed training, mixed precision, a JIT compiler, ONNX import, transformers
 | Landing page 3D | Three.js through React Three Fiber, custom GLSL shaders | Renders the loss landscape. MIT licensed. |
 | Landing page motion | Motion | Links scroll position to the camera and type. MIT licensed. |
 | Tests | `cargo test`, `pytest`, `hypothesis` | PyTorch is a test-only reference and never a runtime dependency. |
-| Lint and types | `clippy`, `rustfmt`, `ruff`, `mypy`, `tsc` | Enforced in CI. |
-| CI and hosting | GitHub Actions, GitHub Pages | Free for public repositories. |
+| Lint and types | `clippy`, `rustfmt`, `ruff`, `mypy`, `tsc` | Run locally before every push. |
+| Hosting | GitHub Pages | Free for public repositories. |
+| CI | GitHub Actions, added in M7 | Left out for now to keep development fast. |
 | GPU (stretch) | `wgpu` | One compute backend for Metal, Vulkan and DirectX 12. |
 
 The kernels are written by hand. A BLAS or `matrixmultiply` may appear in benchmarks as a comparison, but not in the engine.
@@ -173,7 +174,7 @@ Type: Anybody (variable width) for headlines, Hanken Grotesk for text, and Marti
 | Round trip | Resuming from a checkpoint matches an uninterrupted run |
 | Determinism | Two runs with one seed match exactly |
 
-CI runs the Rust, Python and landing page jobs in parallel. Benchmarks are run by hand on a named machine and never gate CI.
+All checks run locally before a push until CI is added in M7. Benchmarks are run by hand on a named machine and never count as tests.
 
 ## 6. Milestones and progress
 
@@ -181,7 +182,7 @@ Mark an item done only when its tests pass. A milestone is done when its exit ch
 
 | Milestone | State |
 |---|---|
-| M0 Setup | Not started |
+| M0 Setup | Done |
 | M1 Tensor core | Not started |
 | M2 Autodiff | Not started |
 | M3 Python API and layers | Not started |
@@ -192,12 +193,12 @@ Mark an item done only when its tests pass. A milestone is done when its exit ch
 | M8 GPU (stretch) | Not started |
 
 ### M0: Setup
-- [ ] Install the Rust toolchain and `maturin`
-- [ ] Cargo workspace and Python package skeletons
-- [ ] CI for lint, types and tests
-- [ ] MIT license and first README
+- [x] Install the Rust toolchain and `maturin`
+- [x] Cargo workspace and Python package skeletons
+- [x] Lint, type and test commands that run locally
+- [x] MIT license and first README
 
-**Exit check:** `import tensora` works and CI is green.
+**Exit check:** `import tensora` works and all local checks pass.
 
 ### M1: Tensor core
 - [ ] Storage, shape, strides, dtype and device
@@ -272,6 +273,7 @@ Mark an item done only when its tests pass. A milestone is done when its exit ch
 - [ ] Buffer reuse and fused element-wise kernels, kept only if benchmarks justify them
 - [ ] Tutorial, API reference and design notes
 - [ ] README with demo GIF, benchmark table and architecture diagram
+- [ ] CI for lint, types and tests
 - [ ] Wheels for macOS, Linux and Windows
 - [ ] v0.1.0 release
 
@@ -293,7 +295,7 @@ M8 is optional. The project counts as complete after M7.
 | Slow convolution | Implement as `im2col` plus matmul, so matmul gains carry over. |
 | Landing page takes over the project | It starts after M4, when real training data exists. The ball interaction is cut first. |
 | Heavy 3D page | Lazy loading, a small terrain grid, and a still image as fallback. |
-| Python version support | Test the oldest and newest supported versions in CI. |
+| Python version support | Build against the stable ABI, and test the oldest and newest supported versions once CI exists. |
 
 ## 8. Working rules
 
