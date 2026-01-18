@@ -4,6 +4,7 @@
 
 mod dtype;
 mod error;
+mod layout;
 
 pub use dtype::{DType, Element, Scalar, Storage};
 pub use error::{Error, Result};
