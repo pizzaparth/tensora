@@ -2,12 +2,17 @@
 //!
 //! This crate knows nothing about Python. The bindings live in `tensora-py`.
 
+mod backend;
+mod cpu;
 mod dtype;
 mod error;
 mod layout;
+mod tensor;
 
+pub use backend::{CompareOp, Device};
 pub use dtype::{DType, Element, Scalar, Storage};
 pub use error::{Error, Result};
+pub use tensor::Tensor;
 
 /// Version of the engine, shared by every crate in the workspace.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
