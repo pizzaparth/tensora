@@ -7,6 +7,7 @@ mod cpu;
 mod dtype;
 mod error;
 mod layout;
+mod ops;
 mod tensor;
 
 pub use backend::{CompareOp, Device};
