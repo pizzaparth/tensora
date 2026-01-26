@@ -7,6 +7,7 @@ mod cpu;
 mod dtype;
 mod error;
 mod layout;
+mod linalg;
 mod ops;
 mod tensor;
 
