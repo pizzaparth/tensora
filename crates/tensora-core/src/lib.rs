@@ -9,11 +9,13 @@ mod error;
 mod layout;
 mod linalg;
 mod ops;
+mod random;
 mod tensor;
 
 pub use backend::{CompareOp, Device};
 pub use dtype::{DType, Element, Scalar, Storage};
 pub use error::{Error, Result};
+pub use random::Generator;
 pub use tensor::Tensor;
 
 /// Version of the engine, shared by every crate in the workspace.
