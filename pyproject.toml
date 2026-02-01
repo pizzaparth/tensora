@@ -25,7 +25,7 @@ classifiers = [
 Repository = "https://github.com/pizzaparth/tensora"
 
 [dependency-groups]
-dev = ["maturin>=1.9,<2", "mypy", "pytest", "ruff"]
+dev = ["hypothesis", "maturin>=1.9,<2", "mypy", "pytest", "ruff"]
 
 [tool.maturin]
 manifest-path = "crates/tensora-py/Cargo.toml"
@@ -42,6 +42,9 @@ line-length = 100
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["tensora"]
 
 [tool.mypy]
 strict = true
