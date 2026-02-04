@@ -2,11 +2,32 @@
 
 A small deep-learning framework written from scratch, with a Rust engine and a Python API.
 
-> **Status:** early development. The package builds and imports, but it has no tensors yet. Progress is tracked in [dev.md](dev.md).
+> **Status:** early development. Tensors work. Automatic differentiation comes next. Progress is tracked in [dev.md](dev.md).
 
-## What it will do
+## What works today
 
-- N-dimensional tensors with views, broadcasting and strict dtypes
+```python
+import tensora as ts
+
+ts.manual_seed(0)
+x = ts.randn((4, 3))
+weights = ts.randn((3, 2))
+
+y = x @ weights + 1
+print(y.shape)              # (4, 2)
+print(y.mean(axis=0))       # one mean per column
+print(y[::2].T.strides)     # (1, 4): a view, nothing is copied
+```
+
+- N-dimensional tensors with views, slicing and broadcasting
+- Element-wise maths, reductions, batched matrix products and a linear solver
+- Seeded random numbers, so every run can be repeated
+- Strict rules: dtypes never change silently, integer overflow is an error, and messages name the shapes involved
+
+Results are tested against NumPy on random shapes and values.
+
+## What comes next
+
 - Reverse-mode automatic differentiation, checked against finite differences
 - Layers, losses, optimizers and a training loop with a familiar API
 - Saving and resuming training with a documented file format

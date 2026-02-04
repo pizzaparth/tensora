@@ -2,7 +2,7 @@
 
 Requirements live in [Tensora.md](Tensora.md). This file records what gets built, in what order, and how far along it is.
 
-**Status:** M0 complete. **Next:** M1.
+**Status:** M0 and M1 complete. **Next:** M2.
 
 ## 1. What it is
 
@@ -87,7 +87,9 @@ Dependencies point downward only. The core knows nothing about Python or `nn`. T
 ### Key decisions
 
 - **Tensor:** reference-counted storage plus shape, strides and offset. Reshape, transpose and slicing return views where the layout allows it, and copy otherwise.
-- **Dtypes:** `f32` (default), `f64` (used for gradient checks), `i64` (indices) and `bool` (masks). Mixing dtypes is an error; there is no silent promotion.
+- **Dtypes:** `f32` (default), `f64` (used for gradient checks), `i64` (indices) and `bool` (masks). Mixing dtypes is an error; there is no silent promotion. Python numbers take the dtype of the tensor they meet.
+- **Numerics:** int64 overflow is an error. Float operations follow IEEE 754, so `log(-1)` is NaN. Sums of `f32` accumulate in `f64`.
+- **NumPy interchange:** always copies. Sharing memory would let outside code change values that autodiff relies on.
 - **Autodiff:** dynamic reverse mode. Each result keeps its parents and a backward function. `backward()` walks the graph in reverse topological order and accumulates into leaves.
 - **Graph lifetime:** the graph is freed after `backward()` unless `retain_graph=True`. A second call on a freed graph raises a clear error.
 - **Mutation:** in-place updates are allowed only under `no_grad()`. This removes a whole class of stale-gradient bugs.
@@ -183,7 +185,7 @@ Mark an item done only when its tests pass. A milestone is done when its exit ch
 | Milestone | State |
 |---|---|
 | M0 Setup | Done |
-| M1 Tensor core | Not started |
+| M1 Tensor core | Done |
 | M2 Autodiff | Not started |
 | M3 Python API and layers | Not started |
 | M4 Training and persistence | Not started |
@@ -201,14 +203,14 @@ Mark an item done only when its tests pass. A milestone is done when its exit ch
 **Exit check:** `import tensora` works and all local checks pass.
 
 ### M1: Tensor core
-- [ ] Storage, shape, strides, dtype and device
-- [ ] Creation, seeded random fills, indexing and slicing
-- [ ] Reshape, transpose, broadcasting
-- [ ] Element-wise arithmetic and comparisons
-- [ ] Sum, mean, min, max
-- [ ] Matrix and batched matrix multiplication
-- [ ] Basic linear algebra: dot, norm, trace, solve
-- [ ] Backend trait with a CPU implementation
+- [x] Storage, shape, strides, dtype and device
+- [x] Creation, seeded random fills, indexing and slicing
+- [x] Reshape, transpose, broadcasting
+- [x] Element-wise arithmetic and comparisons
+- [x] Sum, mean, min, max
+- [x] Matrix and batched matrix multiplication
+- [x] Basic linear algebra: dot, norm, trace, solve
+- [x] Backend trait with a CPU implementation
 
 **Exit check:** property tests agree with NumPy.
 
@@ -223,7 +225,7 @@ Mark an item done only when its tests pass. A milestone is done when its exit ch
 **Exit check:** every differentiable op passes `gradcheck`, including broadcasting and shared subgraphs.
 
 ### M3: Python API and layers
-- [ ] NumPy interchange and type stubs
+- [x] NumPy interchange and type stubs (done early, for the M1 tests)
 - [ ] `Module`, `Parameter`, `Sequential`
 - [ ] Linear, Dropout, Embedding, LayerNorm
 - [ ] ReLU, GELU, sigmoid, tanh, softmax
