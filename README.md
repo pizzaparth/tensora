@@ -14,9 +14,9 @@ x = ts.randn((4, 3))
 weights = ts.randn((3, 2))
 
 y = x @ weights + 1
-print(y.shape)              # (4, 2)
-print(y.mean(axis=0))       # one mean per column
-print(y[::2].T.strides)     # (1, 4): a view, nothing is copied
+print(y.shape)  # (4, 2)
+print(y.mean(axis=0))  # one mean per column
+print(y[::2].T.strides)  # (1, 4): a view, nothing is copied
 ```
 
 - N-dimensional tensors with views, slicing and broadcasting
