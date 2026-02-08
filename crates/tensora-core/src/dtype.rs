@@ -142,6 +142,24 @@ macro_rules! with_dtype {
 }
 pub(crate) use with_dtype;
 
+/// Runs `$body` with `$type` bound to f32 or f64.
+macro_rules! with_float {
+    ($dtype:expr, $type:ident => $body:expr) => {
+        match $dtype {
+            $crate::dtype::DType::F32 => {
+                type $type = f32;
+                $body
+            }
+            $crate::dtype::DType::F64 => {
+                type $type = f64;
+                $body
+            }
+            other => unreachable!("{other} reached a float kernel"),
+        }
+    };
+}
+pub(crate) use with_float;
+
 /// A single number together with its kind.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Scalar {

@@ -4,9 +4,9 @@
 //! int64 tensors. Float operations follow IEEE 754, so `log(-1)` is NaN.
 
 use crate::backend::{BinaryOp, CompareOp, ReduceOp, UnaryOp};
-use crate::dtype::{DType, Scalar, with_dtype};
+use crate::dtype::{DType, Scalar, with_dtype, with_float};
 use crate::error::{Error, Result};
-use crate::layout::{axis_index, broadcast_shapes, numel};
+use crate::layout::{Layout, axis_index, broadcast_shapes, numel, walk};
 use crate::tensor::Tensor;
 
 fn same_dtype(op: &str, a: &Tensor, b: &Tensor) -> Result<()> {
@@ -205,50 +205,90 @@ impl Tensor {
         )
     }
 
+    /// Reads a list of positions along an axis. Negative ones count from the end.
+    fn positions(&self, size: usize) -> Result<Vec<usize>> {
+        if self.dtype() != DType::I64 || self.ndim() != 1 {
+            return Err(Error::DType(format!(
+                "index_select: indices must be a 1-dimensional int64 tensor, got {} with shape {:?}",
+                self.dtype(),
+                self.shape()
+            )));
+        }
+        let resolve = |i: i64| {
+            let resolved = if i < 0 { i + size as i64 } else { i };
+            if (0..size as i64).contains(&resolved) {
+                Ok(resolved as usize)
+            } else {
+                Err(Error::Index(format!(
+                    "index_select: index {i} is out of range for an axis of size {size}"
+                )))
+            }
+        };
+        self.to_vec::<i64>()?.into_iter().map(resolve).collect()
+    }
+
     /// Copies the listed positions of an axis, in order.
     pub fn index_select(&self, axis: isize, indices: &Tensor) -> Result<Tensor> {
         let axis = axis_index("index_select", axis, self.ndim())?;
-        if indices.dtype() != DType::I64 || indices.ndim() != 1 {
-            return Err(Error::DType(format!(
-                "index_select: indices must be a 1-dimensional int64 tensor, got {} with shape {:?}",
-                indices.dtype(),
-                indices.shape()
-            )));
-        }
-        let size = self.shape()[axis];
-        let picks = indices
-            .to_vec::<i64>()?
-            .into_iter()
-            .map(|i| {
-                let resolved = if i < 0 { i + size as i64 } else { i };
-                if (0..size as i64).contains(&resolved) {
-                    Ok(resolved as usize)
-                } else {
-                    Err(Error::Index(format!(
-                        "index_select: index {i} is out of range for axis {axis} of size {size}"
-                    )))
-                }
-            })
-            .collect::<Result<Vec<_>>>()?;
+        let picks = indices.positions(self.shape()[axis])?;
         let mut shape = self.shape().to_vec();
         shape[axis] = picks.len();
-        let before = self.shape()[..axis].iter().product::<usize>();
+        let size = numel(&shape)?;
         let block = self.shape()[axis + 1..].iter().product::<usize>();
-        let mut out_size = numel(&shape)?;
-        if before == 0 || block == 0 {
-            out_size = 0;
-        }
         with_dtype!(self.dtype(), T => {
-            let data = self.to_vec::<T>()?;
-            let mut out = Vec::with_capacity(out_size);
-            if out_size > 0 {
-                for part in data.chunks_exact(size * block) {
+            let mut out = Vec::with_capacity(size);
+            if size > 0 {
+                for part in self.to_vec::<T>()?.chunks_exact(self.shape()[axis] * block) {
                     for &i in &picks {
                         out.extend_from_slice(&part[i * block..(i + 1) * block]);
                     }
                 }
             }
             Tensor::from_vec(out, &shape)
+        })
+    }
+
+    /// Reverse of `index_select`: adds each slice to its position in a zero
+    /// tensor of the given shape. Positions listed twice add up.
+    pub(crate) fn index_add(
+        &self,
+        shape: &[usize],
+        axis: isize,
+        indices: &Tensor,
+    ) -> Result<Tensor> {
+        need_float("index_add", self)?;
+        let axis = axis_index("index_add", axis, shape.len())?;
+        let picks = indices.positions(shape[axis])?;
+        let block = shape[axis + 1..].iter().product::<usize>();
+        with_float!(self.dtype(), T => {
+            let mut out = vec![T::default(); numel(shape)?];
+            if self.numel() > 0 {
+                let source = self.to_vec::<T>()?;
+                let parts = source.chunks_exact(picks.len() * block);
+                for (from, to) in parts.zip(out.chunks_exact_mut(shape[axis] * block)) {
+                    for (row, &i) in from.chunks_exact(block).zip(&picks) {
+                        for (slot, &v) in to[i * block..(i + 1) * block].iter_mut().zip(row) {
+                            *slot += v;
+                        }
+                    }
+                }
+            }
+            Tensor::from_vec(out, shape)
+        })
+    }
+
+    /// Writes the elements into a zero tensor of the given shape, at the
+    /// positions that `target` describes.
+    pub(crate) fn place(&self, shape: &[usize], target: &Layout) -> Result<Tensor> {
+        with_float!(self.dtype(), T => {
+            let mut out = vec![T::default(); numel(shape)?];
+            let data = self.data::<T>();
+            walk([self.layout(), target], |[i, o], len, [s, t]| {
+                for k in 0..len as isize {
+                    out[(o as isize + k * t) as usize] = data[(i as isize + k * s) as usize];
+                }
+            });
+            Tensor::from_vec(out, shape)
         })
     }
 }

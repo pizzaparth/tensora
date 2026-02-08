@@ -1,7 +1,7 @@
 //! Portable CPU kernels.
 
 use crate::backend::{Backend, BinaryOp, CompareOp, ReduceOp, UnaryOp};
-use crate::dtype::{DType, Element, with_dtype};
+use crate::dtype::{DType, Element, with_dtype, with_float};
 use crate::error::{Error, Result};
 use crate::layout::{Layout, walk};
 use crate::tensor::Tensor;
@@ -52,23 +52,6 @@ macro_rules! float {
 
 float!(f32);
 float!(f64);
-
-/// Runs `$body` with `$type` bound to f32 or f64.
-macro_rules! with_float {
-    ($dtype:expr, $type:ident => $body:expr) => {
-        match $dtype {
-            DType::F32 => {
-                type $type = f32;
-                $body
-            }
-            DType::F64 => {
-                type $type = f64;
-                $body
-            }
-            other => unreachable!("ops never sends {other} to a float kernel"),
-        }
-    };
-}
 
 fn at(start: usize, k: usize, stride: isize) -> usize {
     (start as isize + k as isize * stride) as usize
