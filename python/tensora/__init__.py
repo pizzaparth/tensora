@@ -1,17 +1,21 @@
 """Tensora: a small deep-learning framework written from scratch."""
 
+from tensora import autograd
 from tensora._core import Generator, Tensor, __version__, eye, full, tensor, where
 from tensora._creation import arange, default_generator, manual_seed, ones, rand, randn, zeros
+from tensora.autograd import no_grad
 
 __all__ = [
     "Generator",
     "Tensor",
     "__version__",
     "arange",
+    "autograd",
     "default_generator",
     "eye",
     "full",
     "manual_seed",
+    "no_grad",
     "ones",
     "rand",
     "randn",

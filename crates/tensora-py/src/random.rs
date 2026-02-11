@@ -46,18 +46,18 @@ impl PyGenerator {
     #[pyo3(signature = (shape, low=0.0, high=1.0, dtype="float32"))]
     fn uniform(&self, shape: Vec<isize>, low: f64, high: f64, dtype: &str) -> PyResult<PyTensor> {
         let dtype = self::dtype(Some(dtype), DType::F32)?;
-        self.lock().uniform(&sizes(shape)?, low, high, dtype).map(PyTensor).map_err(raise)
+        self.lock().uniform(&sizes(shape)?, low, high, dtype).map(PyTensor::from).map_err(raise)
     }
 
     /// Normally distributed values.
     #[pyo3(signature = (shape, mean=0.0, std=1.0, dtype="float32"))]
     fn normal(&self, shape: Vec<isize>, mean: f64, std: f64, dtype: &str) -> PyResult<PyTensor> {
         let dtype = self::dtype(Some(dtype), DType::F32)?;
-        self.lock().normal(&sizes(shape)?, mean, std, dtype).map(PyTensor).map_err(raise)
+        self.lock().normal(&sizes(shape)?, mean, std, dtype).map(PyTensor::from).map_err(raise)
     }
 
     /// The numbers 0 to n - 1 in random order.
     fn permutation(&self, n: usize) -> PyResult<PyTensor> {
-        self.lock().permutation(n).map(PyTensor).map_err(raise)
+        self.lock().permutation(n).map(PyTensor::from).map_err(raise)
     }
 }

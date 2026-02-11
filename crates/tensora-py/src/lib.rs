@@ -24,7 +24,9 @@ mod _core {
     #[pymodule_export]
     use crate::random::PyGenerator;
     #[pymodule_export]
-    use crate::tensor::{PyTensor, arange, choose, eye, full, tensor};
+    use crate::tensor::{
+        PyTensor, arange, choose, eye, full, is_grad_enabled, set_grad_enabled, tensor,
+    };
 
     #[pymodule_init]
     fn init(module: &Bound<'_, PyModule>) -> PyResult<()> {

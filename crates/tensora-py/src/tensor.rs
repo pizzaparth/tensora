@@ -4,30 +4,42 @@ use pyo3::basic::CompareOp as PyCompare;
 use pyo3::exceptions::{PyIndexError, PyTypeError};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyEllipsis, PyIterator, PyList, PySlice, PyTuple};
-use tensora_core::{CompareOp, Error, Result as CoreResult, Tensor};
+use tensora_core::{CompareOp, Error, Result as CoreResult, Tensor, Var};
 
 use crate::convert::{axes, dtype, from_python, raise, scalar, scalar_to_py, to_numpy, varargs};
 
 #[pyclass(name = "Tensor", module = "tensora", frozen)]
 #[derive(Clone)]
-pub struct PyTensor(pub Tensor);
+pub struct PyTensor(pub Var);
 
-fn wrap(result: CoreResult<Tensor>) -> PyResult<PyTensor> {
+impl From<Tensor> for PyTensor {
+    fn from(tensor: Tensor) -> PyTensor {
+        PyTensor(tensor.into())
+    }
+}
+
+fn wrap(result: CoreResult<Var>) -> PyResult<PyTensor> {
     result.map(PyTensor).map_err(raise)
 }
 
-type BinaryFn = fn(&Tensor, &Tensor) -> CoreResult<Tensor>;
+/// `wrap` for new tensors, which have no history.
+fn create(result: CoreResult<Tensor>) -> PyResult<PyTensor> {
+    result.map(PyTensor::from).map_err(raise)
+}
+
+type GraphNode = (u64, &'static str, Vec<usize>, &'static str, bool, Vec<u64>);
+type BinaryFn = fn(&Var, &Var) -> CoreResult<Var>;
 
 impl PyTensor {
     /// Reads the other side of an operator. A Python number takes our dtype.
-    fn operand(&self, value: &Bound<'_, PyAny>) -> PyResult<Option<Tensor>> {
+    fn operand(&self, value: &Bound<'_, PyAny>) -> PyResult<Option<Var>> {
         if let Ok(tensor) = value.cast::<PyTensor>() {
             return Ok(Some(tensor.get().0.clone()));
         }
         let Some(number) = scalar(value)? else {
             return Ok(None);
         };
-        Tensor::scalar(number, self.0.dtype()).map(Some).map_err(raise)
+        Tensor::scalar(number, self.0.dtype()).map(|t| Some(t.into())).map_err(raise)
     }
 
     /// Runs `f(self, other)`, or `f(other, self)` for reflected operators.
@@ -47,27 +59,27 @@ impl PyTensor {
 }
 
 /// Applies one Python index expression, such as `t[1, ..., ::2]`.
-fn index(tensor: &Tensor, key: &Bound<'_, PyAny>) -> PyResult<Tensor> {
+fn index(tensor: &Var, key: &Bound<'_, PyAny>) -> PyResult<Var> {
     let items = match key.cast::<PyTuple>() {
         Ok(tuple) => tuple.iter().collect(),
         Err(_) => vec![key.clone()],
     };
     let is_dots = |item: &Bound<'_, PyAny>| item.is_instance_of::<PyEllipsis>();
+    let ndim = tensor.shape().len();
     let used = items.iter().filter(|i| !is_dots(i) && !i.is_none()).count();
     if items.iter().filter(|i| is_dots(i)).count() > 1 {
         return Err(PyIndexError::new_err("an index can contain only one '...'"));
     }
-    if used > tensor.ndim() {
+    if used > ndim {
         return Err(PyIndexError::new_err(format!(
-            "too many indices: got {used} for a tensor with {} dimensions",
-            tensor.ndim()
+            "too many indices: got {used} for a tensor with {ndim} dimensions"
         )));
     }
     let mut out = tensor.clone();
     let mut axis = 0isize;
     for item in &items {
         if is_dots(item) {
-            axis += (tensor.ndim() - used) as isize;
+            axis += (ndim - used) as isize;
         } else if item.is_none() {
             out = out.unsqueeze(axis).map_err(raise)?;
             axis += 1;
@@ -105,7 +117,7 @@ impl PyTensor {
     /// Steps between neighbours along each axis, counted in elements.
     #[getter]
     fn strides<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyTuple>> {
-        PyTuple::new(py, self.0.strides())
+        PyTuple::new(py, self.0.value().strides())
     }
 
     #[getter]
@@ -115,23 +127,23 @@ impl PyTensor {
 
     #[getter]
     fn device(&self) -> String {
-        self.0.device().to_string()
+        self.0.value().device().to_string()
     }
 
     #[getter]
     fn ndim(&self) -> usize {
-        self.0.ndim()
+        self.0.shape().len()
     }
 
     #[getter]
     fn numel(&self) -> usize {
-        self.0.numel()
+        self.0.value().numel()
     }
 
     /// Transposed matrix, as a view.
     #[getter(T)]
     fn matrix_transpose(&self) -> PyResult<PyTensor> {
-        if self.0.ndim() != 2 {
+        if self.0.shape().len() != 2 {
             return Err(raise(Error::Shape(format!(
                 "T: expected a matrix, got shape {:?}. Use permute instead",
                 self.0.shape()
@@ -140,19 +152,83 @@ impl PyTensor {
         self.transpose(0, 1)
     }
 
+    /// True if `backward` should collect a gradient for this tensor.
+    #[getter]
+    fn get_requires_grad(&self) -> bool {
+        self.0.requires_grad()
+    }
+
+    #[setter]
+    fn set_requires_grad(&self, on: bool) -> PyResult<()> {
+        self.0.set_requires_grad(on).map_err(raise)
+    }
+
+    /// True if the tensor was created directly, not by a recorded operation.
+    #[getter]
+    fn is_leaf(&self) -> bool {
+        self.0.is_leaf()
+    }
+
+    /// Gradient collected by `backward`, or None.
+    #[getter]
+    fn get_grad(&self) -> Option<PyTensor> {
+        self.0.grad().map(PyTensor::from)
+    }
+
+    #[setter]
+    fn set_grad(&self, grad: Option<Bound<'_, PyTensor>>) -> PyResult<()> {
+        self.0.set_grad(grad.map(|g| g.get().0.value())).map_err(raise)
+    }
+
+    /// Adds the gradient of this tensor to every leaf that requires one.
+    #[pyo3(signature = (gradient=None, retain_graph=false))]
+    fn backward(
+        &self,
+        py: Python<'_>,
+        gradient: Option<&Bound<'_, PyTensor>>,
+        retain_graph: bool,
+    ) -> PyResult<()> {
+        let seed = gradient.map(|g| g.get().0.value());
+        py.detach(|| self.0.backward(seed, retain_graph)).map_err(raise)
+    }
+
+    /// The same values without their history.
+    fn detach(&self) -> PyTensor {
+        PyTensor(self.0.detach())
+    }
+
+    /// Replaces the values of a leaf without recording the change.
+    fn assign(&self, value: &Bound<'_, PyTensor>) -> PyResult<()> {
+        self.0.assign(value.get().0.value()).map_err(raise)
+    }
+
+    /// Nodes behind this tensor, oldest first, as
+    /// (id, operation, shape, dtype, requires_grad, parent ids).
+    fn _graph(&self) -> Vec<GraphNode> {
+        let describe = |n: tensora_core::NodeInfo| {
+            (n.id, n.op, n.shape, n.dtype.name(), n.requires_grad, n.parents)
+        };
+        self.0.graph().into_iter().map(describe).collect()
+    }
+
+    #[getter]
+    fn _id(&self) -> u64 {
+        self.0.id()
+    }
+
     /// The only value of a tensor with one element, as a Python number.
     fn item<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        scalar_to_py(py, self.0.item().map_err(raise)?)
+        scalar_to_py(py, self.0.value().item().map_err(raise)?)
     }
 
     /// Copy of the values as a NumPy array.
     fn numpy<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        to_numpy(py, &self.0)
+        to_numpy(py, &self.0.value())
     }
 
     /// Copy of the values as nested Python lists.
     fn tolist<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        to_numpy(py, &self.0)?.call_method0("tolist")
+        to_numpy(py, &self.0.value())?.call_method0("tolist")
     }
 
     #[pyo3(signature = (dtype=None, copy=None))]
@@ -165,7 +241,7 @@ impl PyTensor {
         if copy == Some(false) {
             return Err(raise(Error::Value("a tensor is always copied into an array".into())));
         }
-        let array = to_numpy(py, &self.0)?;
+        let array = to_numpy(py, &self.0.value())?;
         dtype.map_or(Ok(array.clone()), |dtype| array.call_method1("astype", (dtype,)))
     }
 
@@ -206,12 +282,12 @@ impl PyTensor {
     }
 
     fn index_select(&self, axis: isize, indices: &Bound<'_, PyTensor>) -> PyResult<PyTensor> {
-        wrap(self.0.index_select(axis, &indices.get().0))
+        wrap(self.0.index_select(axis, &indices.get().0.value()))
     }
 
     /// True if both tensors look at the same memory.
     fn shares_storage(&self, other: &Bound<'_, PyTensor>) -> bool {
-        self.0.shares_storage(&other.get().0)
+        self.0.value().shares_storage(&other.get().0.value())
     }
 
     fn abs(&self) -> PyResult<PyTensor> {
@@ -292,35 +368,35 @@ impl PyTensor {
     }
 
     fn __add__<'py>(&self, other: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-        self.operator(other, Tensor::add, false)
+        self.operator(other, Var::add, false)
     }
 
     fn __radd__<'py>(&self, other: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-        self.operator(other, Tensor::add, true)
+        self.operator(other, Var::add, true)
     }
 
     fn __sub__<'py>(&self, other: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-        self.operator(other, Tensor::sub, false)
+        self.operator(other, Var::sub, false)
     }
 
     fn __rsub__<'py>(&self, other: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-        self.operator(other, Tensor::sub, true)
+        self.operator(other, Var::sub, true)
     }
 
     fn __mul__<'py>(&self, other: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-        self.operator(other, Tensor::mul, false)
+        self.operator(other, Var::mul, false)
     }
 
     fn __rmul__<'py>(&self, other: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-        self.operator(other, Tensor::mul, true)
+        self.operator(other, Var::mul, true)
     }
 
     fn __truediv__<'py>(&self, other: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-        self.operator(other, Tensor::div, false)
+        self.operator(other, Var::div, false)
     }
 
     fn __rtruediv__<'py>(&self, other: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-        self.operator(other, Tensor::div, true)
+        self.operator(other, Var::div, true)
     }
 
     fn __pow__<'py>(
@@ -331,7 +407,7 @@ impl PyTensor {
         if modulo.is_some() {
             return Err(PyTypeError::new_err("pow: a modulus is not supported"));
         }
-        self.operator(other, Tensor::pow, false)
+        self.operator(other, Var::pow, false)
     }
 
     fn __rpow__<'py>(
@@ -339,7 +415,7 @@ impl PyTensor {
         other: &Bound<'py, PyAny>,
         _modulo: Option<&Bound<'py, PyAny>>,
     ) -> PyResult<Bound<'py, PyAny>> {
-        self.operator(other, Tensor::pow, true)
+        self.operator(other, Var::pow, true)
     }
 
     fn __matmul__(&self, other: &Bound<'_, PyTensor>) -> PyResult<PyTensor> {
@@ -398,21 +474,30 @@ impl PyTensor {
         options.set_item("prefix", "tensor(")?;
         let text: String = py
             .import("numpy")?
-            .call_method("array2string", (to_numpy(py, &self.0)?,), Some(&options))?
+            .call_method("array2string", (to_numpy(py, &self.0.value())?,), Some(&options))?
             .extract()?;
-        Ok(format!("tensor({text}, dtype={})", self.0.dtype()))
+        let grad = if self.0.requires_grad() { ", requires_grad=True" } else { "" };
+        Ok(format!("tensor({text}, dtype={}{grad})", self.0.dtype()))
     }
 }
 
 /// Creates a tensor from numbers, nested lists or a NumPy array.
 #[pyfunction]
-#[pyo3(signature = (data, dtype=None))]
-pub fn tensor(data: &Bound<'_, PyAny>, dtype: Option<&str>) -> PyResult<PyTensor> {
-    if let Ok(tensor) = data.cast::<PyTensor>() {
-        let tensor = &tensor.get().0;
-        return wrap(tensor.to_dtype(crate::convert::dtype(dtype, tensor.dtype())?));
-    }
-    from_python(data, dtype).map(PyTensor)
+#[pyo3(signature = (data, dtype=None, requires_grad=false))]
+pub fn tensor(
+    data: &Bound<'_, PyAny>,
+    dtype: Option<&str>,
+    requires_grad: bool,
+) -> PyResult<PyTensor> {
+    let value = if let Ok(tensor) = data.cast::<PyTensor>() {
+        let value = tensor.get().0.value();
+        value.to_dtype(crate::convert::dtype(dtype, value.dtype())?).map_err(raise)?
+    } else {
+        from_python(data, dtype)?
+    };
+    let out = PyTensor::from(value);
+    out.0.set_requires_grad(requires_grad).map_err(raise)?;
+    Ok(out)
 }
 
 /// Takes `a` where the condition is true and `b` elsewhere.
@@ -423,7 +508,7 @@ pub fn choose(
     a: &Bound<'_, PyTensor>,
     b: &Bound<'_, PyTensor>,
 ) -> PyResult<PyTensor> {
-    wrap(Tensor::choose(&condition.get().0, &a.get().0, &b.get().0))
+    wrap(Var::choose(&condition.get().0, &a.get().0, &b.get().0))
 }
 
 #[pyfunction]
@@ -441,17 +526,29 @@ pub fn full(
         tensora_core::Scalar::Bool(_) => tensora_core::DType::Bool,
     };
     let dtype = crate::convert::dtype(dtype, default)?;
-    wrap(Tensor::full(&crate::sizes(shape)?, number, dtype))
+    create(Tensor::full(&crate::sizes(shape)?, number, dtype))
 }
 
 #[pyfunction]
 pub fn arange(start: f64, stop: f64, step: f64, dtype: &str) -> PyResult<PyTensor> {
     let dtype = self::dtype(Some(dtype), tensora_core::DType::I64)?;
-    wrap(Tensor::arange(start, stop, step, dtype))
+    create(Tensor::arange(start, stop, step, dtype))
 }
 
 #[pyfunction]
 #[pyo3(signature = (n, dtype="float32"))]
 pub fn eye(n: usize, dtype: &str) -> PyResult<PyTensor> {
-    wrap(Tensor::eye(n, self::dtype(Some(dtype), tensora_core::DType::F32)?))
+    create(Tensor::eye(n, self::dtype(Some(dtype), tensora_core::DType::F32)?))
+}
+
+/// True if operations on this thread are being recorded.
+#[pyfunction]
+pub fn is_grad_enabled() -> bool {
+    tensora_core::is_recording()
+}
+
+/// Turns recording on or off for this thread and returns the old setting.
+#[pyfunction]
+pub fn set_grad_enabled(on: bool) -> bool {
+    tensora_core::set_recording(on)
 }
