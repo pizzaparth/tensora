@@ -2,7 +2,7 @@
 
 Requirements live in [Tensora.md](Tensora.md). This file records what gets built, in what order, and how far along it is.
 
-**Status:** M0 and M1 complete. **Next:** M2.
+**Status:** M0 to M2 complete. **Next:** M3.
 
 ## 1. What it is
 
@@ -90,9 +90,9 @@ Dependencies point downward only. The core knows nothing about Python or `nn`. T
 - **Dtypes:** `f32` (default), `f64` (used for gradient checks), `i64` (indices) and `bool` (masks). Mixing dtypes is an error; there is no silent promotion. Python numbers take the dtype of the tensor they meet.
 - **Numerics:** int64 overflow is an error. Float operations follow IEEE 754, so `log(-1)` is NaN. Sums of `f32` accumulate in `f64`.
 - **NumPy interchange:** always copies. Sharing memory would let outside code change values that autodiff relies on.
-- **Autodiff:** dynamic reverse mode. Each result keeps its parents and a backward function. `backward()` walks the graph in reverse topological order and accumulates into leaves.
+- **Autodiff:** dynamic reverse mode. Each result keeps its parents and a backward function. Node ids grow over time, so sorting by id gives the reverse topological order. The graph is a separate layer (`Var`) above plain tensors, and kernels never see it.
 - **Graph lifetime:** the graph is freed after `backward()` unless `retain_graph=True`. A second call on a freed graph raises a clear error.
-- **Mutation:** in-place updates are allowed only under `no_grad()`. This removes a whole class of stale-gradient bugs.
+- **Mutation:** storage never changes after creation. `assign` gives a leaf a new value, and only under `no_grad()` if it requires a gradient. Older graphs keep the values they were built with, so stale gradients cannot happen.
 - **Broadcasting:** the backward pass sums over broadcast dimensions through one shared `unbroadcast` helper.
 - **Layers and optimizers in Python:** they are readable there and need no extra Rust. Losses with stability concerns, such as cross-entropy from logits, use a fused `log_softmax`.
 - **Backend trait:** kernels sit behind it from the first milestone, so a GPU backend does not change the public API.
@@ -186,7 +186,7 @@ Mark an item done only when its tests pass. A milestone is done when its exit ch
 |---|---|
 | M0 Setup | Done |
 | M1 Tensor core | Done |
-| M2 Autodiff | Not started |
+| M2 Autodiff | Done |
 | M3 Python API and layers | Not started |
 | M4 Training and persistence | Not started |
 | M5 Convolution and MNIST | Not started |
@@ -215,12 +215,12 @@ Mark an item done only when its tests pass. A milestone is done when its exit ch
 **Exit check:** property tests agree with NumPy.
 
 ### M2: Autodiff
-- [ ] Graph recording and topological traversal
-- [ ] Gradient accumulation on shared nodes
-- [ ] Backward rules for every differentiable M1 op
-- [ ] `no_grad`, `zero_grad`, `retain_graph`, explicit seed gradients for non-scalar outputs
-- [ ] `gradcheck` utility
-- [ ] Graph export to DOT and JSON
+- [x] Graph recording and topological traversal
+- [x] Gradient accumulation on shared nodes
+- [x] Backward rules for every differentiable M1 op
+- [x] `no_grad`, `zero_grad`, `retain_graph`, explicit seed gradients for non-scalar outputs
+- [x] `gradcheck` utility
+- [x] Graph export to DOT and JSON
 
 **Exit check:** every differentiable op passes `gradcheck`, including broadcasting and shared subgraphs.
 
