@@ -8,5 +8,9 @@ license.workspace = true
 repository.workspace = true
 publish = false
 
+[dependencies]
+# Only for the error function, which the standard library does not have.
+libm = "0.2"
+
 [lints]
 workspace = true

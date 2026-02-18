@@ -18,7 +18,7 @@ trait Float: Element + PartialOrd + std::ops::AddAssign + std::ops::Mul<Output =
 }
 
 macro_rules! float {
-    ($type:ident) => {
+    ($type:ident, $erf:ident) => {
         impl Float for $type {
             const INFINITY: Self = $type::INFINITY;
 
@@ -44,14 +44,22 @@ macro_rules! float {
                     UnaryOp::Sin => $type::sin,
                     UnaryOp::Cos => $type::cos,
                     UnaryOp::Tanh => $type::tanh,
+                    UnaryOp::Erf => libm::$erf,
+                    // Written this way so that NaN stays NaN.
+                    UnaryOp::Relu => |x| if x <= 0.0 { 0.0 } else { x },
+                    // Both forms avoid overflow for large inputs.
+                    UnaryOp::Sigmoid => |x| {
+                        if x >= 0.0 { 1.0 / (1.0 + (-x).exp()) } else { x.exp() / (1.0 + x.exp()) }
+                    },
+                    UnaryOp::Softplus => |x| x.max(0.0) + (-x.abs()).exp().ln_1p(),
                 }
             }
         }
     };
 }
 
-float!(f32);
-float!(f64);
+float!(f32, erff);
+float!(f64, erf);
 
 fn at(start: usize, k: usize, stride: isize) -> usize {
     (start as isize + k as isize * stride) as usize

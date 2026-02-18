@@ -507,6 +507,45 @@ impl Var {
         Ok(self.record1("tanh", out.clone(), move |g| g.sub(&g.mul(&out)?.mul(&out)?)))
     }
 
+    /// Error function.
+    pub fn erf(&self) -> Result<Var> {
+        let x = self.value();
+        Ok(self.record1("erf", x.erf()?, move |g| {
+            let bell = x.mul(&x)?.neg()?.exp()?;
+            g.mul(&bell.mul(&number(std::f64::consts::FRAC_2_SQRT_PI, g)?)?)
+        }))
+    }
+
+    /// `max(x, 0)`. The gradient at zero is zero.
+    pub fn relu(&self) -> Result<Var> {
+        let x = self.value();
+        Ok(self.record1("relu", x.relu()?, move |g| {
+            zero_where(&x.compare(CompareOp::Le, &number(0.0, g)?)?, g)
+        }))
+    }
+
+    pub fn sigmoid(&self) -> Result<Var> {
+        let out = self.value().sigmoid()?;
+        Ok(self.record1("sigmoid", out.clone(), move |g| {
+            let part = g.mul(&out)?;
+            part.sub(&part.mul(&out)?)
+        }))
+    }
+
+    /// `log(1 + exp(x))`, without overflow for large inputs.
+    pub fn softplus(&self) -> Result<Var> {
+        let x = self.value();
+        Ok(self.record1("softplus", x.softplus()?, move |g| g.mul(&x.sigmoid()?)))
+    }
+
+    /// Logarithm of the softmax along an axis, without overflow.
+    pub fn log_softmax(&self, axis: isize) -> Result<Var> {
+        let out = self.value().log_softmax(axis)?;
+        Ok(self.record1("log_softmax", out.clone(), move |g| {
+            g.sub(&out.exp()?.mul(&g.sum(Some(&[axis]), true)?)?)
+        }))
+    }
+
     /// Compares element by element. The result has no gradient.
     pub fn compare(&self, op: CompareOp, other: &Var) -> Result<Var> {
         Ok(self.value().compare(op, &other.value())?.into())

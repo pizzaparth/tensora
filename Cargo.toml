@@ -22,3 +22,7 @@ all = { level = "warn", priority = -1 }
 [profile.release]
 lto = "thin"
 codegen-units = 1
+
+# Kernels are too slow to test without optimization.
+[profile.dev.package.tensora-core]
+opt-level = 3

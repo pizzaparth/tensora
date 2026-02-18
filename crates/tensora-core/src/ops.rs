@@ -58,6 +58,12 @@ unary_ops! {
     sin => Sin,
     cos => Cos,
     tanh => Tanh,
+    /// Error function.
+    erf => Erf,
+    relu => Relu,
+    sigmoid => Sigmoid,
+    /// `log(1 + exp(x))`, without overflow for large inputs.
+    softplus => Softplus,
 }
 
 macro_rules! binary_ops {
@@ -181,6 +187,15 @@ impl Tensor {
             )));
         }
         total.div(&Tensor::scalar(Scalar::Float(count as f64), self.dtype())?)
+    }
+
+    /// Logarithm of the softmax along an axis, without overflow.
+    pub fn log_softmax(&self, axis: isize) -> Result<Tensor> {
+        need_float("log_softmax", self)?;
+        let axes = [axis];
+        // The largest element becomes zero, so exp stays within range.
+        let shifted = self.sub(&self.max(Some(&axes), true)?)?;
+        shifted.sub(&shifted.exp()?.sum(Some(&axes), true)?.log()?)
     }
 
     /// Matrix product over the last two axes. Earlier axes broadcast.

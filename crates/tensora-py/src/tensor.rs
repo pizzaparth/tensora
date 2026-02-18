@@ -8,7 +8,7 @@ use tensora_core::{CompareOp, Error, Result as CoreResult, Tensor, Var};
 
 use crate::convert::{axes, dtype, from_python, raise, scalar, scalar_to_py, to_numpy, varargs};
 
-#[pyclass(name = "Tensor", module = "tensora", frozen)]
+#[pyclass(name = "Tensor", module = "tensora", frozen, subclass)]
 #[derive(Clone)]
 pub struct PyTensor(pub Var);
 
@@ -103,6 +103,12 @@ fn index(tensor: &Var, key: &Bound<'_, PyAny>) -> PyResult<Var> {
 
 #[pymethods]
 impl PyTensor {
+    #[new]
+    #[pyo3(signature = (data, dtype=None, requires_grad=false))]
+    fn new(data: &Bound<'_, PyAny>, dtype: Option<&str>, requires_grad: bool) -> PyResult<Self> {
+        tensor(data, dtype, requires_grad)
+    }
+
     /// Makes NumPy arrays leave `array + tensor` to this class.
     #[classattr]
     fn __array_ufunc__() -> Option<bool> {
@@ -316,6 +322,33 @@ impl PyTensor {
 
     fn tanh(&self) -> PyResult<PyTensor> {
         wrap(self.0.tanh())
+    }
+
+    /// Error function.
+    fn erf(&self) -> PyResult<PyTensor> {
+        wrap(self.0.erf())
+    }
+
+    fn relu(&self) -> PyResult<PyTensor> {
+        wrap(self.0.relu())
+    }
+
+    fn sigmoid(&self) -> PyResult<PyTensor> {
+        wrap(self.0.sigmoid())
+    }
+
+    /// log(1 + exp(x)), without overflow for large inputs.
+    fn softplus(&self) -> PyResult<PyTensor> {
+        wrap(self.0.softplus())
+    }
+
+    /// Logarithm of the softmax along an axis.
+    fn log_softmax(&self, axis: isize) -> PyResult<PyTensor> {
+        wrap(self.0.log_softmax(axis))
+    }
+
+    fn softmax(&self, axis: isize) -> PyResult<PyTensor> {
+        wrap(self.0.log_softmax(axis).and_then(|x| x.exp()))
     }
 
     #[pyo3(signature = (axis=None, keepdim=false))]

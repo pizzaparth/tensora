@@ -40,6 +40,10 @@ pub enum UnaryOp {
     Sin,
     Cos,
     Tanh,
+    Erf,
+    Relu,
+    Sigmoid,
+    Softplus,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
