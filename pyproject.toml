@@ -27,6 +27,9 @@ Repository = "https://github.com/pizzaparth/tensora"
 [dependency-groups]
 dev = ["hypothesis", "maturin>=1.9,<2", "mypy", "pytest", "ruff"]
 
+# Optional: only used to compare results with PyTorch in the tests.
+reference = ["torch"]
+
 [tool.maturin]
 manifest-path = "crates/tensora-py/Cargo.toml"
 module-name = "tensora._core"
@@ -49,3 +52,8 @@ known-first-party = ["tensora"]
 [tool.mypy]
 strict = true
 files = ["python", "tests"]
+
+[[tool.mypy.overrides]]
+module = "torch.*"
+ignore_missing_imports = true
+follow_imports = "skip"
