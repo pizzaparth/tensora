@@ -2,7 +2,7 @@
 
 Requirements live in [Tensora.md](Tensora.md). This file records what gets built, in what order, and how far along it is.
 
-**Status:** M0 to M2 complete. **Next:** M3.
+**Status:** M0 to M3 complete. **Next:** M4.
 
 ## 1. What it is
 
@@ -47,7 +47,7 @@ Distributed training, mixed precision, a JIT compiler, ONNX import, transformers
 | CI | GitHub Actions, added in M7 | Left out for now to keep development fast. |
 | GPU (stretch) | `wgpu` | One compute backend for Metal, Vulkan and DirectX 12. |
 
-The kernels are written by hand. A BLAS or `matrixmultiply` may appear in benchmarks as a comparison, but not in the engine.
+The kernels are written by hand. The one exception is the error function for GELU, which comes from the `libm` crate. A BLAS or `matrixmultiply` may appear in benchmarks as a comparison, but not in the engine.
 
 **Package name:** `tensora` is already taken on PyPI by an unrelated tensor library. The distribution name is `tensora-dl`, which was free when checked. The import name stays `tensora`.
 
@@ -73,7 +73,7 @@ tensora/
   crates/
     tensora-core/    storage, tensor, ops, autograd, backend, serialize
     tensora-py/      PyO3 bindings
-  python/tensora/    nn, optim, data, train, metrics, cli, demos
+  python/tensora/    autograd, nn, optim, data, train, metrics, cli, demos
   tests/             Python tests: gradcheck, reference, learning, round trip
   examples/          xor.py, spiral.py, mnist_mlp.py, mnist_cnn.py
   scripts/           export_landscape.py, which produces the landing page data
@@ -187,7 +187,7 @@ Mark an item done only when its tests pass. A milestone is done when its exit ch
 | M0 Setup | Done |
 | M1 Tensor core | Done |
 | M2 Autodiff | Done |
-| M3 Python API and layers | Not started |
+| M3 Python API and layers | Done |
 | M4 Training and persistence | Not started |
 | M5 Convolution and MNIST | Not started |
 | M6 Local demos and landing page | Not started |
@@ -226,13 +226,13 @@ Mark an item done only when its tests pass. A milestone is done when its exit ch
 
 ### M3: Python API and layers
 - [x] NumPy interchange and type stubs (done early, for the M1 tests)
-- [ ] `Module`, `Parameter`, `Sequential`
-- [ ] Linear, Dropout, Embedding, LayerNorm
-- [ ] ReLU, GELU, sigmoid, tanh, softmax
-- [ ] Xavier and He initialization
-- [ ] MSE, MAE, binary cross-entropy, cross-entropy, NLL
-- [ ] SGD with momentum and weight decay, Adam, AdamW
-- [ ] Learning-rate schedulers and gradient clipping
+- [x] `Module`, `Parameter`, `Sequential`
+- [x] Linear, Dropout, Embedding, LayerNorm
+- [x] ReLU, GELU, sigmoid, tanh, softmax
+- [x] Xavier and He initialization
+- [x] MSE, MAE, binary cross-entropy, cross-entropy, NLL
+- [x] SGD with momentum and weight decay, Adam, AdamW
+- [x] Learning-rate schedulers and gradient clipping
 
 **Exit check:** an MLP learns XOR and spirals, and optimizer steps agree with PyTorch.
 
