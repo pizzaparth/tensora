@@ -220,6 +220,73 @@ impl Tensor {
         )
     }
 
+    /// Joins tensors along an existing axis.
+    pub fn concat(parts: &[Tensor], axis: isize) -> Result<Tensor> {
+        let Some(first) = parts.first() else {
+            return Err(Error::Value("concat: got no tensors".into()));
+        };
+        let axis = axis_index("concat", axis, first.ndim())?;
+        let mut shape = first.shape().to_vec();
+        shape[axis] = 0;
+        for part in parts {
+            same_dtype("concat", first, part)?;
+            let fits = part.ndim() == shape.len()
+                && (0..shape.len()).all(|i| i == axis || part.shape()[i] == shape[i]);
+            if !fits {
+                return Err(Error::Shape(format!(
+                    "concat: shapes {:?} and {:?} differ outside axis {axis}",
+                    first.shape(),
+                    part.shape()
+                )));
+            }
+            shape[axis] += part.shape()[axis];
+        }
+        let before = shape[..axis].iter().product::<usize>();
+        let block = shape[axis + 1..].iter().product::<usize>();
+        with_dtype!(first.dtype(), T => {
+            let data = parts.iter().map(Tensor::to_vec::<T>).collect::<Result<Vec<_>>>()?;
+            let mut out = Vec::with_capacity(numel(&shape)?);
+            for i in 0..before {
+                for (part, values) in parts.iter().zip(&data) {
+                    let width = part.shape()[axis] * block;
+                    out.extend_from_slice(&values[i * width..(i + 1) * width]);
+                }
+            }
+            Tensor::from_vec(out, &shape)
+        })
+    }
+
+    /// Position of the largest element along an axis. The first one wins a tie,
+    /// and NaN counts as the largest.
+    pub fn argmax(&self, axis: isize) -> Result<Tensor> {
+        need_number("argmax", self)?;
+        let i = axis_index("argmax", axis, self.ndim())?;
+        let size = self.shape()[i];
+        let mut shape = self.shape().to_vec();
+        shape.remove(i);
+        if size == 0 {
+            return Err(Error::Value(format!(
+                "argmax: no elements to reduce in shape {:?}",
+                self.shape()
+            )));
+        }
+        let mut order = (0..self.ndim() as isize).filter(|&a| a != i as isize).collect::<Vec<_>>();
+        order.push(i as isize);
+        with_dtype!(self.dtype(), T => {
+            let data = self.permute(&order)?.to_vec::<T>()?;
+            // Only NaN cannot be compared with itself.
+            let is_nan = |v: T| v.partial_cmp(&v).is_none();
+            let best = |row: &[T]| {
+                (1..size).fold(0, |b, k| {
+                    let better = row[k].partial_cmp(&row[b]).is_some_and(|o| o.is_gt())
+                        || (is_nan(row[k]) && !is_nan(row[b]));
+                    if better { k } else { b }
+                }) as i64
+            };
+            Tensor::from_vec(data.chunks_exact(size).map(best).collect(), &shape)
+        })
+    }
+
     /// Reads a list of positions along an axis. Negative ones count from the end.
     fn positions(&self, size: usize) -> Result<Vec<usize>> {
         if self.dtype() != DType::I64 || self.ndim() != 1 {
@@ -418,6 +485,27 @@ mod tests {
         assert_eq!(out.to_vec::<f32>().unwrap(), [0.; 6]);
         let none = floats(&[], &[0, 2]).matmul(&floats(&[0.; 6], &[2, 3])).unwrap();
         assert_eq!(none.shape(), [0, 3]);
+    }
+
+    #[test]
+    fn concat_joins_along_any_axis() {
+        let a = floats(&[1., 2., 3., 4.], &[2, 2]);
+        let b = floats(&[5., 6.], &[2, 1]);
+        let wide = Tensor::concat(&[a.clone(), b.clone(), a.clone()], 1).unwrap();
+        assert_eq!(wide.to_vec::<f32>().unwrap(), [1., 2., 5., 1., 2., 3., 4., 6., 3., 4.]);
+        let tall = Tensor::concat(&[a.clone(), b.transpose(0, 1).unwrap()], 0).unwrap();
+        assert_eq!(tall.to_vec::<f32>().unwrap(), [1., 2., 3., 4., 5., 6.]);
+        assert!(matches!(Tensor::concat(&[a.clone(), b], 0), Err(Error::Shape(_))));
+        assert!(matches!(Tensor::concat(&[a, ints(&[1])], 0), Err(Error::DType(_))));
+        assert!(Tensor::concat(&[], 0).is_err());
+    }
+
+    #[test]
+    fn argmax_breaks_ties_and_finds_nan() {
+        let a = floats(&[1., 3., 3., f32::NAN, 2., f32::NAN], &[2, 3]);
+        assert_eq!(a.argmax(1).unwrap().to_vec::<i64>().unwrap(), [1, 0]);
+        assert_eq!(a.argmax(0).unwrap().to_vec::<i64>().unwrap(), [1, 0, 1]);
+        assert!(floats(&[], &[2, 0]).argmax(1).is_err());
     }
 
     #[test]

@@ -733,6 +733,31 @@ impl Var {
         Ok(self.record1(op, view(&self.value())?, move |g| g.place(&shape, &target)))
     }
 
+    /// Joins tensors along an existing axis.
+    pub fn concat(parts: &[Var], axis: isize) -> Result<Var> {
+        let values = parts.iter().map(Var::value).collect::<Vec<_>>();
+        let out = Tensor::concat(&values, axis)?;
+        let sizes = values
+            .iter()
+            .map(|v| Ok(v.shape()[axis_index("concat", axis, v.ndim())?]))
+            .collect::<Result<Vec<_>>>()?;
+        Ok(Var::record("concat", out, &parts.iter().collect::<Vec<_>>(), move |g| {
+            let mut start = 0;
+            let mut cut = |&size: &usize| {
+                // An empty part may start past the end, where only zero is valid.
+                let part = g.slice(axis, if size == 0 { 0 } else { start }, size, 1)?;
+                start += size;
+                Ok(Some(part))
+            };
+            sizes.iter().map(&mut cut).collect()
+        }))
+    }
+
+    /// Position of the largest element along an axis. It has no gradient.
+    pub fn argmax(&self, axis: isize) -> Result<Var> {
+        Ok(self.value().argmax(axis)?.into())
+    }
+
     /// Copies the listed positions of an axis, in order.
     pub fn index_select(&self, axis: isize, indices: &Tensor) -> Result<Var> {
         let shape = self.shape();

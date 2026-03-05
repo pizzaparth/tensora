@@ -146,6 +146,15 @@ def test_index_select(data: st.DataObject, a: Array) -> None:
     assert_same(ts.tensor(a).index_select(axis, ts.tensor(picks)), a.take(picks, axis))
 
 
+@given(data=st.data(), a=arrays(hnp.array_shapes(max_dims=3, max_side=4)))
+def test_concat_and_argmax(data: st.DataObject, a: Any) -> None:
+    axis = data.draw(st.integers(-a.ndim, a.ndim - 1))
+    cut = data.draw(st.integers(0, a.shape[axis]))
+    parts = np.split(a, [cut], axis)
+    assert_same(ts.concat([ts.tensor(part) for part in parts], axis), a)
+    assert_same(ts.tensor(a).argmax(axis), a.argmax(axis))
+
+
 @given(st.integers(0, 6), st.integers(0, 2**32 - 1))
 def test_linear_algebra(n: int, seed: int) -> None:
     rng = np.random.default_rng(seed)

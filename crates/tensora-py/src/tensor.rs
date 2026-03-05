@@ -371,6 +371,11 @@ impl PyTensor {
         wrap(self.0.max(axes(axis)?.as_deref(), keepdim))
     }
 
+    /// Position of the largest element along an axis.
+    fn argmax(&self, axis: isize) -> PyResult<PyTensor> {
+        wrap(self.0.argmax(axis))
+    }
+
     fn matmul(&self, other: &Bound<'_, PyTensor>) -> PyResult<PyTensor> {
         wrap(self.0.matmul(&other.get().0))
     }
@@ -542,6 +547,14 @@ pub fn choose(
     b: &Bound<'_, PyTensor>,
 ) -> PyResult<PyTensor> {
     wrap(Var::choose(&condition.get().0, &a.get().0, &b.get().0))
+}
+
+/// Joins tensors along an existing axis.
+#[pyfunction]
+#[pyo3(signature = (tensors, axis=0))]
+pub fn concat(tensors: Vec<Bound<'_, PyTensor>>, axis: isize) -> PyResult<PyTensor> {
+    let parts = tensors.iter().map(|t| t.get().0.clone()).collect::<Vec<_>>();
+    wrap(Var::concat(&parts, axis))
 }
 
 #[pyfunction]

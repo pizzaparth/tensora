@@ -6,7 +6,7 @@ The test suite and `tensora gradcheck` both run this list.
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from tensora._core import Generator, Tensor, eye, tensor, where
+from tensora._core import Generator, Tensor, concat, eye, tensor, where
 from tensora.autograd import gradcheck
 
 
@@ -84,6 +84,7 @@ CASES = [
     Case("slice", lambda a: a[1:, ::-2], ((3, 4),)),
     Case("select", lambda a: a[-1] * a[0], ((3, 4),)),
     Case("index_select", lambda a: a.index_select(1, tensor([2, 0, 2])), ((2, 3),)),
+    Case("concat", lambda a, b: concat([a, b, a], axis=1), ((2, 3), (2, 1))),
     Case("to", lambda a: a.to("float32").to("float64") * 0 + a, ((2, 3),)),
     Case("shared subgraph", _shared, ((2, 3),)),
 ]
