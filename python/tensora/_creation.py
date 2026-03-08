@@ -39,6 +39,11 @@ def arange(
     return _core.arange(start, stop, step, dtype)
 
 
+def stack(tensors: Sequence[Tensor], axis: int = 0) -> Tensor:
+    """Join tensors of equal shape along a new axis."""
+    return _core.concat([value.unsqueeze(axis) for value in tensors], axis)
+
+
 def rand(
     shape: Sequence[int], dtype: DType = "float32", generator: Generator | None = None
 ) -> Tensor:
