@@ -21,6 +21,9 @@ classifiers = [
     "Typing :: Typed",
 ]
 
+[project.scripts]
+tensora = "tensora.cli:main"
+
 [project.urls]
 Repository = "https://github.com/pizzaparth/tensora"
 
