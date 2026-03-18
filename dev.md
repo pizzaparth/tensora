@@ -2,7 +2,7 @@
 
 Requirements live in [Tensora.md](Tensora.md). This file records what gets built, in what order, and how far along it is.
 
-**Status:** M0 to M3 complete. **Next:** M4.
+**Status:** M0 to M4 complete. **Next:** M5.
 
 ## 1. What it is
 
@@ -71,9 +71,9 @@ The kernels are written by hand. The one exception is the error function for GEL
 ```text
 tensora/
   crates/
-    tensora-core/    storage, tensor, ops, autograd, backend, serialize
+    tensora-core/    storage, tensor, ops, autograd, backend
     tensora-py/      PyO3 bindings
-  python/tensora/    autograd, nn, optim, data, train, metrics, cli, demos
+  python/tensora/    autograd, nn, optim, data, train, metrics, serialize, cli, demos
   tests/             Python tests: gradcheck, reference, learning, round trip
   examples/          xor.py, spiral.py, mnist_mlp.py, mnist_cnn.py
   scripts/           export_landscape.py, which produces the landing page data
@@ -97,11 +97,11 @@ Dependencies point downward only. The core knows nothing about Python or `nn`. T
 - **Layers and optimizers in Python:** they are readable there and need no extra Rust. Losses with stability concerns, such as cross-entropy from logits, use a fused `log_softmax`.
 - **Backend trait:** kernels sit behind it from the first milestone, so a GPU backend does not change the public API.
 - **Errors:** messages name the op and both shapes, for example `matmul: inner dimensions differ: (32, 10) x (12, 4)`.
-- **Randomness:** one seeded generator controls initialization, dropout and shuffling. The same seed on the same platform and version gives the same run.
+- **Randomness:** one seeded generator controls initialization, dropout and shuffling. The same seed on the same platform and version gives the same run. Checkpoints store the generator state, so a resumed run is exact.
 
 ### File format (`.tnsr`)
 
-Magic bytes, a format version, a JSON header (names, shapes, dtypes, offsets, metadata), then raw little-endian data. It holds model, optimizer and training state. Loading validates every offset and never executes code, unlike pickle.
+Magic bytes, a format version, a JSON header (names, shapes, dtypes, offsets, metadata), then raw little-endian data. It holds model, optimizer and training state. Loading validates every offset and never executes code, unlike pickle. It is written in Python: the work is JSON and copying bytes, so Rust would add a JSON dependency and gain nothing. The full description is in [docs/file-format.md](docs/file-format.md).
 
 ## 4. Running it locally, and the landing page
 
@@ -188,7 +188,7 @@ Mark an item done only when its tests pass. A milestone is done when its exit ch
 | M1 Tensor core | Done |
 | M2 Autodiff | Done |
 | M3 Python API and layers | Done |
-| M4 Training and persistence | Not started |
+| M4 Training and persistence | Done |
 | M5 Convolution and MNIST | Not started |
 | M6 Local demos and landing page | Not started |
 | M7 Performance and release | Not started |
@@ -237,13 +237,13 @@ Mark an item done only when its tests pass. A milestone is done when its exit ch
 **Exit check:** an MLP learns XOR and spirals, and optimizer steps agree with PyTorch.
 
 ### M4: Training and persistence
-- [ ] `Dataset`, `DataLoader`, deterministic shuffling
-- [ ] `Trainer` with epoch and step limits, validation, early stopping
-- [ ] Accuracy, precision, recall, F1, MAE, RMSE, R²
-- [ ] `.tnsr` save and load with a written spec
-- [ ] Checkpoints covering model, optimizer, scheduler and RNG state
-- [ ] JSON Lines training logs
-- [ ] `tensora inspect` and `tensora gradcheck`
+- [x] `Dataset`, `DataLoader`, deterministic shuffling
+- [x] `Trainer` with epoch and step limits, validation, early stopping
+- [x] Accuracy, precision, recall, F1, MAE, RMSE, R²
+- [x] `.tnsr` save and load with a written spec
+- [x] Checkpoints covering model, optimizer, scheduler and RNG state
+- [x] JSON Lines training logs
+- [x] `tensora inspect` and `tensora gradcheck`
 
 **Exit check:** a resumed run matches an uninterrupted one. This completes the Definition of Done in Tensora.md, apart from documentation.
 
