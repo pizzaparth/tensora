@@ -14,7 +14,7 @@ mod random;
 mod tensor;
 
 pub use autograd::{NodeInfo, Var, is_recording, set_recording};
-pub use backend::{CompareOp, Device};
+pub use backend::{CompareOp, Device, Windows};
 pub use dtype::{DType, Element, Scalar, Storage};
 pub use error::{Error, Result};
 pub use random::Generator;

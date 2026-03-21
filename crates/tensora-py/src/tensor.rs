@@ -4,7 +4,7 @@ use pyo3::basic::CompareOp as PyCompare;
 use pyo3::exceptions::{PyIndexError, PyTypeError};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyEllipsis, PyIterator, PyList, PySlice, PyTuple};
-use tensora_core::{CompareOp, Error, Result as CoreResult, Tensor, Var};
+use tensora_core::{CompareOp, Error, Result as CoreResult, Tensor, Var, Windows};
 
 use crate::convert::{axes, dtype, from_python, raise, scalar, scalar_to_py, to_numpy, varargs};
 
@@ -369,6 +369,17 @@ impl PyTensor {
     #[pyo3(signature = (axis=None, keepdim=false))]
     fn max(&self, axis: Option<&Bound<'_, PyAny>>, keepdim: bool) -> PyResult<PyTensor> {
         wrap(self.0.max(axes(axis)?.as_deref(), keepdim))
+    }
+
+    /// Sliding windows of images shaped (n, channels, height, width), as
+    /// (n, windows, channels * kernel height * kernel width).
+    fn unfold(
+        &self,
+        kernel: [usize; 2],
+        stride: [usize; 2],
+        padding: [usize; 2],
+    ) -> PyResult<PyTensor> {
+        wrap(self.0.unfold(&Windows { kernel, stride, padding }))
     }
 
     /// Position of the largest element along an axis.

@@ -1,6 +1,6 @@
 //! Portable CPU kernels.
 
-use crate::backend::{Backend, BinaryOp, CompareOp, ReduceOp, UnaryOp};
+use crate::backend::{Backend, BinaryOp, CompareOp, ReduceOp, UnaryOp, Windows};
 use crate::dtype::{DType, Element, with_dtype, with_float};
 use crate::error::{Error, Result};
 use crate::layout::{Layout, walk};
@@ -225,7 +225,71 @@ fn matmul<T: Float>(a: &Tensor, b: &Tensor) -> Result<Tensor> {
     Tensor::from_vec(out, &shape)
 }
 
+/// Calls `visit(image position, row position, length)` for every run of
+/// neighbouring pixels that a window and an image share.
+fn each_run(
+    images: &[usize],
+    windows: &Windows,
+    count: [usize; 2],
+    mut visit: impl FnMut(usize, usize, usize),
+) {
+    let &[n, channels, height, width] = images else { unreachable!("ops checks the shape") };
+    let ([kh, kw], [sh, sw], [ph, pw]) = (windows.kernel, windows.stride, windows.padding);
+    let mut row = 0;
+    for image in 0..n {
+        for (down, across) in (0..count[0]).flat_map(|i| (0..count[1]).map(move |j| (i, j))) {
+            // Part of the window that lies inside the image, left to right.
+            let left = pw.saturating_sub(across * sw).min(kw);
+            let right = (width + pw).saturating_sub(across * sw).min(kw);
+            for channel in 0..channels {
+                for y in 0..kh {
+                    let inside = (down * sh + y).checked_sub(ph).filter(|&y| y < height);
+                    if let Some(y) = inside.filter(|_| left < right) {
+                        let start = (image * channels + channel) * height + y;
+                        visit(start * width + across * sw + left - pw, row + left, right - left);
+                    }
+                    row += kw;
+                }
+            }
+        }
+    }
+}
+
 impl Backend for Cpu {
+    fn unfold(&self, x: &Tensor, windows: &Windows, count: [usize; 2]) -> Result<Tensor> {
+        let per_row = x.shape()[1] * windows.kernel[0] * windows.kernel[1];
+        let shape = [x.shape()[0], count[0] * count[1], per_row];
+        with_float!(x.dtype(), T => {
+            let x = x.to_contiguous();
+            let data = &x.data::<T>()[x.layout().offset..];
+            let mut out = vec![T::default(); crate::layout::numel(&shape)?];
+            each_run(x.shape(), windows, count, |from, to, len| {
+                out[to..to + len].copy_from_slice(&data[from..from + len]);
+            });
+            Tensor::from_vec(out, &shape)
+        })
+    }
+
+    fn fold(
+        &self,
+        rows: &Tensor,
+        images: &[usize],
+        windows: &Windows,
+        count: [usize; 2],
+    ) -> Result<Tensor> {
+        with_float!(rows.dtype(), T => {
+            let rows = rows.to_contiguous();
+            let data = &rows.data::<T>()[rows.layout().offset..];
+            let mut out = vec![T::default(); crate::layout::numel(images)?];
+            each_run(images, windows, count, |to, from, len| {
+                for (slot, &v) in out[to..to + len].iter_mut().zip(&data[from..from + len]) {
+                    *slot += v;
+                }
+            });
+            Tensor::from_vec(out, images)
+        })
+    }
+
     fn unary(&self, op: UnaryOp, x: &Tensor) -> Result<Tensor> {
         if x.dtype() == DType::I64 {
             let (name, f): (_, fn(i64) -> Option<i64>) = match op {

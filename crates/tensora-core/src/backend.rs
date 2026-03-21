@@ -5,7 +5,7 @@
 use std::fmt;
 
 use crate::cpu::Cpu;
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::tensor::Tensor;
 
 /// Where a tensor lives.
@@ -72,6 +72,38 @@ pub enum ReduceOp {
     Max,
 }
 
+/// Rectangular windows that slide over images, for convolution and pooling.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Windows {
+    /// Height and width of a window.
+    pub kernel: [usize; 2],
+    /// Distance between neighbouring windows.
+    pub stride: [usize; 2],
+    /// Rows and columns of zeros added on each side of the image.
+    pub padding: [usize; 2],
+}
+
+impl Windows {
+    /// Number of window positions down and across an image.
+    pub fn count(&self, op: &str, image: [usize; 2]) -> Result<[usize; 2]> {
+        if self.kernel.contains(&0) || self.stride.contains(&0) {
+            return Err(Error::Value(format!("{op}: kernel and stride must be at least 1")));
+        }
+        let mut out = [0; 2];
+        for i in 0..2 {
+            let room = image[i] + 2 * self.padding[i];
+            let free = room.checked_sub(self.kernel[i]).ok_or_else(|| {
+                Error::Shape(format!(
+                    "{op}: kernel {:?} does not fit an image of {image:?} with padding {:?}",
+                    self.kernel, self.padding
+                ))
+            })?;
+            out[i] = free / self.stride[i] + 1;
+        }
+        Ok(out)
+    }
+}
+
 /// Kernels for one kind of device.
 pub(crate) trait Backend {
     /// `x` is numeric, and a float for everything except `Neg` and `Abs`.
@@ -91,4 +123,17 @@ pub(crate) trait Backend {
 
     /// Float matrices with equal batch axes and matching inner sizes.
     fn matmul(&self, a: &Tensor, b: &Tensor) -> Result<Tensor>;
+
+    /// Copies every window of float images (n, channels, height, width) into a
+    /// row of the result, shaped (n, windows, channels * kernel size).
+    fn unfold(&self, x: &Tensor, windows: &Windows, count: [usize; 2]) -> Result<Tensor>;
+
+    /// Reverse of `unfold`: adds every row back to its place in the images.
+    fn fold(
+        &self,
+        rows: &Tensor,
+        images: &[usize],
+        windows: &Windows,
+        count: [usize; 2],
+    ) -> Result<Tensor>;
 }

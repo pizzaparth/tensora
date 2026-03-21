@@ -3,7 +3,7 @@
 //! Dtypes never change silently. Mixing them is an error, and so is dividing
 //! int64 tensors. Float operations follow IEEE 754, so `log(-1)` is NaN.
 
-use crate::backend::{BinaryOp, CompareOp, ReduceOp, UnaryOp};
+use crate::backend::{BinaryOp, CompareOp, ReduceOp, UnaryOp, Windows};
 use crate::dtype::{DType, Scalar, with_dtype, with_float};
 use crate::error::{Error, Result};
 use crate::layout::{Layout, axis_index, broadcast_shapes, numel, walk};
@@ -220,6 +220,26 @@ impl Tensor {
         )
     }
 
+    /// Copies sliding windows out of images shaped (n, channels, height, width).
+    /// The result is shaped (n, windows, channels * kernel height * kernel width).
+    pub fn unfold(&self, windows: &Windows) -> Result<Tensor> {
+        need_float("unfold", self)?;
+        let &[_, _, height, width] = self.shape() else {
+            return Err(Error::Shape(format!(
+                "unfold: expected images shaped (n, channels, height, width), got {:?}",
+                self.shape()
+            )));
+        };
+        let count = windows.count("unfold", [height, width])?;
+        self.device().backend().unfold(self, windows, count)
+    }
+
+    /// Adds windows back into images of the given shape. Overlaps add up.
+    pub(crate) fn fold(&self, images: &[usize], windows: &Windows) -> Result<Tensor> {
+        let count = windows.count("fold", [images[2], images[3]])?;
+        self.device().backend().fold(self, images, windows, count)
+    }
+
     /// Joins tensors along an existing axis.
     pub fn concat(parts: &[Tensor], axis: isize) -> Result<Tensor> {
         let Some(first) = parts.first() else {
@@ -320,7 +340,11 @@ impl Tensor {
         with_dtype!(self.dtype(), T => {
             let mut out = Vec::with_capacity(size);
             if size > 0 {
-                for part in self.to_vec::<T>()?.chunks_exact(self.shape()[axis] * block) {
+                // Borrowed when contiguous, so picking a batch never copies the dataset.
+                let source = self.to_contiguous();
+                let start = source.layout().offset;
+                let data = &source.data::<T>()[start..start + source.numel()];
+                for part in data.chunks_exact(self.shape()[axis] * block) {
                     for &i in &picks {
                         out.extend_from_slice(&part[i * block..(i + 1) * block]);
                     }
@@ -485,6 +509,31 @@ mod tests {
         assert_eq!(out.to_vec::<f32>().unwrap(), [0.; 6]);
         let none = floats(&[], &[0, 2]).matmul(&floats(&[0.; 6], &[2, 3])).unwrap();
         assert_eq!(none.shape(), [0, 3]);
+    }
+
+    #[test]
+    fn unfold_pads_with_zeros() {
+        let image = floats(&[1., 2., 3., 4.], &[1, 1, 2, 2]);
+        let windows = Windows { kernel: [2, 2], stride: [2, 1], padding: [1, 1] };
+        let out = image.unfold(&windows).unwrap();
+        assert_eq!(out.shape(), [1, 6, 4]);
+        let rows = out.to_vec::<f32>().unwrap();
+        assert_eq!(rows[..12], [0., 0., 0., 1., 0., 0., 1., 2., 0., 0., 2., 0.]);
+        assert_eq!(rows[12..], [0., 3., 0., 0., 3., 4., 0., 0., 4., 0., 0., 0.]);
+    }
+
+    #[test]
+    fn unfold_checks_its_windows() {
+        let image = floats(&[0.; 4], &[1, 1, 2, 2]);
+        let windows = |kernel, stride| Windows { kernel, stride, padding: [0, 0] };
+        assert!(matches!(image.unfold(&windows([3, 1], [1, 1])), Err(Error::Shape(_))));
+        assert!(matches!(image.unfold(&windows([1, 1], [0, 1])), Err(Error::Value(_))));
+        assert!(matches!(image.unfold(&windows([0, 1], [1, 1])), Err(Error::Value(_))));
+        assert!(floats(&[0.; 4], &[2, 2]).unfold(&windows([1, 1], [1, 1])).is_err());
+        // Wide padding leaves some windows completely outside the image.
+        let far = Windows { kernel: [1, 1], stride: [1, 1], padding: [3, 3] };
+        let sum = floats(&[1.; 4], &[1, 1, 2, 2]).unfold(&far).unwrap().sum(None, false).unwrap();
+        assert_eq!(sum.to_vec::<f32>().unwrap(), [4.]);
     }
 
     #[test]

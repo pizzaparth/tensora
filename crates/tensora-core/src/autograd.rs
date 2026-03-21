@@ -14,7 +14,7 @@ use std::fmt;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use crate::backend::CompareOp;
+use crate::backend::{CompareOp, Windows};
 use crate::dtype::{DType, Scalar};
 use crate::error::{Error, Result};
 use crate::layout::{Layout, axis_index};
@@ -731,6 +731,13 @@ impl Var {
         let shape = self.shape();
         let target = layout(&Layout::contiguous(&shape))?;
         Ok(self.record1(op, view(&self.value())?, move |g| g.place(&shape, &target)))
+    }
+
+    /// Copies sliding windows out of images. See [`Tensor::unfold`].
+    pub fn unfold(&self, windows: &Windows) -> Result<Var> {
+        let (shape, windows) = (self.shape(), *windows);
+        let out = self.value().unfold(&windows)?;
+        Ok(self.record1("unfold", out, move |g| g.fold(&shape, &windows)))
     }
 
     /// Joins tensors along an existing axis.

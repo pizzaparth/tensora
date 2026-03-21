@@ -84,6 +84,7 @@ CASES = [
     Case("slice", lambda a: a[1:, ::-2], ((3, 4),)),
     Case("select", lambda a: a[-1] * a[0], ((3, 4),)),
     Case("index_select", lambda a: a.index_select(1, tensor([2, 0, 2])), ((2, 3),)),
+    Case("unfold", lambda a: a.unfold((2, 3), (2, 1), (1, 1)), ((2, 2, 3, 4),)),
     Case("concat", lambda a, b: concat([a, b, a], axis=1), ((2, 3), (2, 1))),
     Case("to", lambda a: a.to("float32").to("float64") * 0 + a, ((2, 3),)),
     Case("shared subgraph", _shared, ((2, 3),)),
