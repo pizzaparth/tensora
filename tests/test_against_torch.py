@@ -115,3 +115,38 @@ def test_layer_norm() -> None:
     layer = nn.LayerNorm(4)
     layer.weight, layer.bias = (nn.Parameter(p.to("float64")) for p in (layer.weight, layer.bias))
     assert_same_with_gradient(layer, lambda x: torch.nn.functional.layer_norm(x, (4,)))
+
+
+@pytest.mark.parametrize(
+    ("kernel", "stride", "padding"), [(3, 1, 0), (3, 2, 1), ((1, 4), (2, 3), (0, 2))]
+)
+def test_convolution(kernel: Any, stride: Any, padding: Any) -> None:
+    images = RNG.normal(size=(2, 3, 8, 9)).astype(np.float32)
+    layer = nn.Conv2d(3, 5, kernel, stride, padding)
+    x = ts.tensor(images, requires_grad=True)
+    y = torch.tensor(images, requires_grad=True)
+    weight = torch.tensor(layer.weight.numpy(), requires_grad=True)
+    a = layer(x)
+    b = torch.nn.functional.conv2d(y, weight, stride=stride, padding=padding)
+    np.testing.assert_allclose(a.numpy(), b.detach().numpy(), rtol=1e-4, atol=1e-5)
+    (a * a).sum().backward()
+    (b * b).sum().backward()
+    for ours, theirs in ((x, y), (layer.weight, weight)):
+        assert ours.grad is not None
+        np.testing.assert_allclose(ours.grad.numpy(), theirs.grad.numpy(), rtol=1e-3, atol=1e-3)
+
+
+def test_pooling_and_batch_norm() -> None:
+    images = RNG.normal(size=(4, 3, 7, 8)).astype(np.float32)
+    f = torch.nn.functional
+    x, y = ts.tensor(images), torch.tensor(images)
+    norm, reference = nn.BatchNorm(3), torch.nn.BatchNorm2d(3)
+    for a, b in [
+        (nn.MaxPool2d(2)(x), f.max_pool2d(y, 2)),
+        (nn.MaxPool2d(3, stride=2)(x), f.max_pool2d(y, 3, 2)),
+        (nn.AvgPool2d((2, 3))(x), f.avg_pool2d(y, (2, 3))),
+        (norm(x), reference(y)),
+        (norm.eval()(x), reference.eval()(y)),
+        (norm.running_variance, reference.running_var),
+    ]:
+        np.testing.assert_allclose(a.numpy(), b.detach().numpy(), rtol=1e-4, atol=1e-5)
