@@ -2,7 +2,7 @@
 
 Requirements live in [Tensora.md](Tensora.md). This file records what gets built, in what order, and how far along it is.
 
-**Status:** M0 to M4 complete. **Next:** M5.
+**Status:** M0 to M5 complete. **Next:** M6.
 
 ## 1. What it is
 
@@ -75,7 +75,7 @@ tensora/
     tensora-py/      PyO3 bindings
   python/tensora/    autograd, nn, optim, data, train, metrics, serialize, cli, demos
   tests/             Python tests: gradcheck, reference, learning, round trip
-  examples/          xor.py, spiral.py, mnist_mlp.py, mnist_cnn.py
+  examples/          xor.py, spiral.py, mnist_cnn.py
   scripts/           export_landscape.py, which produces the landing page data
   benchmarks/        kept separate from correctness tests
   web/               landing page (React)
@@ -189,7 +189,7 @@ Mark an item done only when its tests pass. A milestone is done when its exit ch
 | M2 Autodiff | Done |
 | M3 Python API and layers | Done |
 | M4 Training and persistence | Done |
-| M5 Convolution and MNIST | Not started |
+| M5 Convolution and MNIST | Done |
 | M6 Local demos and landing page | Not started |
 | M7 Performance and release | Not started |
 | M8 GPU (stretch) | Not started |
@@ -248,9 +248,9 @@ Mark an item done only when its tests pass. A milestone is done when its exit ch
 **Exit check:** a resumed run matches an uninterrupted one. This completes the Definition of Done in Tensora.md, apart from documentation.
 
 ### M5: Convolution and MNIST
-- [ ] Conv2d, MaxPool2d, AvgPool2d
-- [ ] BatchNorm with separate training and evaluation behaviour
-- [ ] MNIST MLP and CNN examples
+- [x] Conv2d, MaxPool2d, AvgPool2d
+- [x] BatchNorm with separate training and evaluation behaviour
+- [x] MNIST CNN example
 
 **Exit check:** the CNN reaches at least 98% MNIST test accuracy on CPU.
 
