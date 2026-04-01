@@ -56,9 +56,24 @@ def main(arguments: Sequence[str] | None = None) -> int:
     show = commands.add_parser("inspect", help="show what a .tnsr file holds")
     show.add_argument("path")
     commands.add_parser("gradcheck", help="check every gradient against finite differences")
+    demo = commands.add_parser("demo", help="train a network and watch it learn")
+    demo.add_argument("name", choices=["spiral", "mnist"])
+    demo.add_argument("--save", metavar="PATH", help="write the trained model to a .tnsr file")
+    demo.add_argument("--epochs", type=int, help="passes over the training data")
     options = parser.parse_args(arguments)
     try:
-        return inspect(options.path) if options.command == "inspect" else gradcheck()
+        if options.command == "inspect":
+            return inspect(options.path)
+        if options.command == "gradcheck":
+            return gradcheck()
+        # Imported here so that the other commands start faster.
+        from tensora import demos
+
+        run = {"spiral": demos.spiral, "mnist": demos.digits}[options.name]
+        run(options.save, **({} if options.epochs is None else {"epochs": options.epochs}))
+        return 0
+    except KeyboardInterrupt:
+        return 130
     except (OSError, ValueError) as error:
         print(f"tensora: {error}", file=sys.stderr)
         return 1
