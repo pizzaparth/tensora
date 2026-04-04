@@ -8,7 +8,13 @@ license.workspace = true
 repository.workspace = true
 publish = false
 
+[features]
+default = ["parallel"]
+# Use several threads for large matrix products.
+parallel = ["dep:rayon"]
+
 [dependencies]
+rayon = { version = "1.10", optional = true }
 # Only for the error function, which the standard library does not have.
 libm = "0.2"
 

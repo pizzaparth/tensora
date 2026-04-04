@@ -3,13 +3,14 @@
 use crate::backend::{Backend, BinaryOp, CompareOp, ReduceOp, UnaryOp, Windows};
 use crate::dtype::{DType, Element, with_dtype, with_float};
 use crate::error::{Error, Result};
+use crate::gemm;
 use crate::layout::{Layout, walk};
 use crate::tensor::Tensor;
 
 pub(crate) struct Cpu;
 
 /// Functions shared by f32 and f64.
-trait Float: Element + PartialOrd + std::ops::AddAssign + std::ops::Mul<Output = Self> {
+trait Float: Element + PartialOrd {
     const INFINITY: Self;
     fn to_f64(self) -> f64;
     fn from_f64(value: f64) -> Self;
@@ -65,7 +66,38 @@ fn at(start: usize, k: usize, stride: isize) -> usize {
     (start as isize + k as isize * stride) as usize
 }
 
-fn map1<T: Element, U: Element>(x: &Tensor, f: impl Fn(T) -> U) -> Result<Tensor> {
+/// Large tensors are split into pieces of this many elements, one per task.
+const PIECE: usize = 1 << 15;
+
+/// Fills a new vector piece by piece, on several threads if it is large.
+/// `write` receives the position of the piece and the piece itself.
+fn build<U: Element>(size: usize, piece: usize, write: impl Fn(usize, &mut [U]) + Sync) -> Vec<U> {
+    let mut out = vec![U::default(); size];
+    #[cfg(feature = "parallel")]
+    if size > 2 * PIECE {
+        use rayon::prelude::*;
+        out.par_chunks_mut(piece).enumerate().for_each(|(i, part)| write(i * piece, part));
+        return out;
+    }
+    out.chunks_mut(piece).enumerate().for_each(|(i, part)| write(i * piece, part));
+    out
+}
+
+/// The elements as one slice, if they lie next to each other.
+fn flat<T: Element>(x: &Tensor) -> Option<&[T]> {
+    let start = x.layout().offset;
+    x.layout().is_contiguous().then(|| &x.data::<T>()[start..start + x.numel()])
+}
+
+fn map1<T: Element, U: Element>(x: &Tensor, f: impl Fn(T) -> U + Sync) -> Result<Tensor> {
+    if let Some(data) = flat::<T>(x) {
+        let out = build(data.len(), PIECE, |at, part| {
+            for (slot, &v) in part.iter_mut().zip(&data[at..]) {
+                *slot = f(v);
+            }
+        });
+        return Tensor::from_vec(out, x.shape());
+    }
     let data = x.data::<T>();
     let mut out = Vec::with_capacity(x.numel());
     walk([x.layout()], |[start], len, [stride]| {
@@ -78,7 +110,19 @@ fn map1<T: Element, U: Element>(x: &Tensor, f: impl Fn(T) -> U) -> Result<Tensor
     Tensor::from_vec(out, x.shape())
 }
 
-fn map2<T: Element, U: Element>(a: &Tensor, b: &Tensor, f: impl Fn(T, T) -> U) -> Result<Tensor> {
+fn map2<T: Element, U: Element>(
+    a: &Tensor,
+    b: &Tensor,
+    f: impl Fn(T, T) -> U + Sync,
+) -> Result<Tensor> {
+    if let (Some(x), Some(y)) = (flat::<T>(a), flat::<T>(b)) {
+        let out = build(x.len(), PIECE, |at, part| {
+            for (slot, (&p, &q)) in part.iter_mut().zip(x[at..].iter().zip(&y[at..])) {
+                *slot = f(p, q);
+            }
+        });
+        return Tensor::from_vec(out, a.shape());
+    }
     let (x, y) = (a.data::<T>(), b.data::<T>());
     let mut out = Vec::with_capacity(a.numel());
     walk([a.layout(), b.layout()], |[i, j], len, [s, t]| match (s, t) {
@@ -136,6 +180,10 @@ fn fold<T: Element, A: Copy>(
     walk([x.layout(), &target], |[i, o], len, [s, t]| {
         if t == 0 {
             out[o] = (0..len).fold(out[o], |acc, k| f(acc, data[at(i, k, s)]));
+        } else if (s, t) == (1, 1) {
+            for (slot, &v) in out[o..o + len].iter_mut().zip(&data[i..i + len]) {
+                *slot = f(*slot, v);
+            }
         } else {
             for k in 0..len {
                 let slot = &mut out[at(o, k, t)];
@@ -178,78 +226,57 @@ fn reduce_int(op: ReduceOp, x: &Tensor, axes: &[bool]) -> Result<Tensor> {
     Tensor::from_vec(out, &shape)
 }
 
-fn matmul<T: Float>(a: &Tensor, b: &Tensor) -> Result<Tensor> {
+fn matmul<T: Float + gemm::Scalar>(a: &Tensor, b: &Tensor) -> Result<Tensor> {
     let batch = a.ndim() - 2;
     let (rows, inner, cols) = (a.shape()[batch], a.shape()[batch + 1], b.shape()[batch + 1]);
     let mut shape = a.shape().to_vec();
     shape[batch + 1] = cols;
     let mut out = vec![T::default(); crate::layout::numel(&shape)?];
-    if out.is_empty() || inner == 0 {
+    if out.is_empty() {
         return Tensor::from_vec(out, &shape);
     }
-
-    // Only the last two axes must be packed. Broadcast batches stay shared.
     let outer = |t: &Tensor| Layout {
         shape: t.shape()[..batch].to_vec(),
         strides: t.strides()[..batch].to_vec(),
         offset: t.layout().offset,
     };
-    let matrix = |t: &Tensor, start: usize| {
-        let layout = Layout {
-            shape: t.shape()[batch..].to_vec(),
-            strides: t.strides()[batch..].to_vec(),
-            offset: start,
-        };
-        let data = t.data::<T>();
-        let mut packed = Vec::with_capacity(layout.numel());
-        walk([&layout], |[start], len, [stride]| {
-            packed.extend((0..len).map(|k| data[at(start, k, stride)]));
-        });
-        packed
-    };
-
+    let (x, y) = (a.data::<T>(), b.data::<T>());
+    let inner_strides = |t: &Tensor| [t.strides()[batch], t.strides()[batch + 1]];
+    let (left, right) = (inner_strides(a), inner_strides(b));
     let mut blocks = out.chunks_exact_mut(rows * cols);
     walk([&outer(a), &outer(b)], |[i, j], len, [s, t]| {
         for k in 0..len {
-            let (x, y) = (matrix(a, at(i, k, s)), matrix(b, at(j, k, t)));
+            let left = gemm::Matrix { data: x, start: at(i, k, s), strides: left };
+            let right = gemm::Matrix { data: y, start: at(j, k, t), strides: right };
             let block = blocks.next().expect("one block per batch");
-            for (row, target) in x.chunks_exact(inner).zip(block.chunks_exact_mut(cols)) {
-                for (&factor, source) in row.iter().zip(y.chunks_exact(cols)) {
-                    for (slot, &v) in target.iter_mut().zip(source) {
-                        *slot += factor * v;
-                    }
-                }
-            }
+            T::multiply(gemm::Size { rows, inner, cols }, left, right, block);
         }
     });
     Tensor::from_vec(out, &shape)
 }
 
 /// Calls `visit(image position, row position, length)` for every run of
-/// neighbouring pixels that a window and an image share.
+/// neighbouring pixels that a window and one image share.
 fn each_run(
-    images: &[usize],
+    [channels, height, width]: [usize; 3],
     windows: &Windows,
     count: [usize; 2],
     mut visit: impl FnMut(usize, usize, usize),
 ) {
-    let &[n, channels, height, width] = images else { unreachable!("ops checks the shape") };
     let ([kh, kw], [sh, sw], [ph, pw]) = (windows.kernel, windows.stride, windows.padding);
     let mut row = 0;
-    for image in 0..n {
-        for (down, across) in (0..count[0]).flat_map(|i| (0..count[1]).map(move |j| (i, j))) {
-            // Part of the window that lies inside the image, left to right.
-            let left = pw.saturating_sub(across * sw).min(kw);
-            let right = (width + pw).saturating_sub(across * sw).min(kw);
-            for channel in 0..channels {
-                for y in 0..kh {
-                    let inside = (down * sh + y).checked_sub(ph).filter(|&y| y < height);
-                    if let Some(y) = inside.filter(|_| left < right) {
-                        let start = (image * channels + channel) * height + y;
-                        visit(start * width + across * sw + left - pw, row + left, right - left);
-                    }
-                    row += kw;
+    for (down, across) in (0..count[0]).flat_map(|i| (0..count[1]).map(move |j| (i, j))) {
+        // Part of the window that lies inside the image, left to right.
+        let left = pw.saturating_sub(across * sw).min(kw);
+        let right = (width + pw).saturating_sub(across * sw).min(kw);
+        for channel in 0..channels {
+            for y in 0..kh {
+                let inside = (down * sh + y).checked_sub(ph).filter(|&y| y < height);
+                if let Some(y) = inside.filter(|_| left < right) {
+                    let start = (channel * height + y) * width;
+                    visit(start + across * sw + left - pw, row + left, right - left);
                 }
+                row += kw;
             }
         }
     }
@@ -257,14 +284,22 @@ fn each_run(
 
 impl Backend for Cpu {
     fn unfold(&self, x: &Tensor, windows: &Windows, count: [usize; 2]) -> Result<Tensor> {
-        let per_row = x.shape()[1] * windows.kernel[0] * windows.kernel[1];
-        let shape = [x.shape()[0], count[0] * count[1], per_row];
+        let &[n, channels, height, width] = x.shape() else { unreachable!("ops checks this") };
+        let per_row = channels * windows.kernel[0] * windows.kernel[1];
+        let shape = [n, count[0] * count[1], per_row];
+        let (size, image) = (crate::layout::numel(&shape)?, channels * height * width);
         with_float!(x.dtype(), T => {
             let x = x.to_contiguous();
-            let data = &x.data::<T>()[x.layout().offset..];
-            let mut out = vec![T::default(); crate::layout::numel(&shape)?];
-            each_run(x.shape(), windows, count, |from, to, len| {
-                out[to..to + len].copy_from_slice(&data[from..from + len]);
+            let data = flat::<T>(&x).expect("made contiguous");
+            let rows = shape[1] * per_row;
+            let out = build(size, rows.max(1), |at, part: &mut [T]| {
+                let pixels = &data[at / rows * image..];
+                each_run([channels, height, width], windows, count, |from, to, len| {
+                    // Runs are short, and a loop beats a call to memcpy.
+                    for (slot, &v) in part[to..to + len].iter_mut().zip(&pixels[from..from + len]) {
+                        *slot = v;
+                    }
+                });
             });
             Tensor::from_vec(out, &shape)
         })
@@ -277,14 +312,19 @@ impl Backend for Cpu {
         windows: &Windows,
         count: [usize; 2],
     ) -> Result<Tensor> {
+        let &[_, channels, height, width] = images else { unreachable!("ops checks this") };
+        let (size, image) = (crate::layout::numel(images)?, channels * height * width);
+        let per_image = count[0] * count[1] * channels * windows.kernel[0] * windows.kernel[1];
         with_float!(rows.dtype(), T => {
             let rows = rows.to_contiguous();
-            let data = &rows.data::<T>()[rows.layout().offset..];
-            let mut out = vec![T::default(); crate::layout::numel(images)?];
-            each_run(images, windows, count, |to, from, len| {
-                for (slot, &v) in out[to..to + len].iter_mut().zip(&data[from..from + len]) {
-                    *slot += v;
-                }
+            let data = flat::<T>(&rows).expect("made contiguous");
+            let out = build(size, image.max(1), |at, part: &mut [T]| {
+                let source = &data[at / image * per_image..];
+                each_run([channels, height, width], windows, count, |to, from, len| {
+                    for (slot, &v) in part[to..to + len].iter_mut().zip(&source[from..from + len]) {
+                        *slot += v;
+                    }
+                });
             });
             Tensor::from_vec(out, images)
         })
@@ -321,6 +361,10 @@ impl Backend for Cpu {
         })
     }
 
+    fn mask(&self, x: &Tensor, dtype: DType) -> Result<Tensor> {
+        with_float!(dtype, T => map1(x, |on: bool| if on { T::from_f64(1.0) } else { T::default() }))
+    }
+
     fn compare(&self, op: CompareOp, a: &Tensor, b: &Tensor) -> Result<Tensor> {
         with_dtype!(a.dtype(), T => compare::<T>(op, a, b))
     }
@@ -330,9 +374,25 @@ impl Backend for Cpu {
             let (m, x, y) = (mask.data::<bool>(), a.data::<T>(), b.data::<T>());
             let mut out = Vec::with_capacity(mask.numel());
             walk([mask.layout(), a.layout(), b.layout()], |[h, i, j], len, [r, s, t]| {
-                out.extend((0..len).map(|k| {
-                    if m[at(h, k, r)] { x[at(i, k, s)] } else { y[at(j, k, t)] }
-                }));
+                let pick = |(&m, (&p, &q)): (&bool, (&T, &T))| if m { p } else { q };
+                match (r, s, t) {
+                    // The usual cases: two full rows, or one row and one fixed value.
+                    (1, 1, 1) => {
+                        let sides = x[i..i + len].iter().zip(&y[j..j + len]);
+                        out.extend(m[h..h + len].iter().zip(sides).map(pick));
+                    }
+                    (1, 0, 1) => {
+                        let sides = y[j..j + len].iter().map(|q| (&x[i], q));
+                        out.extend(m[h..h + len].iter().zip(sides).map(pick));
+                    }
+                    (1, 1, 0) => {
+                        let sides = x[i..i + len].iter().map(|p| (p, &y[j]));
+                        out.extend(m[h..h + len].iter().zip(sides).map(pick));
+                    }
+                    _ => out.extend((0..len).map(|k| {
+                        if m[at(h, k, r)] { x[at(i, k, s)] } else { y[at(j, k, t)] }
+                    })),
+                }
             });
             Tensor::from_vec(out, mask.shape())
         })

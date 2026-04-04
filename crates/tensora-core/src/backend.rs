@@ -5,6 +5,7 @@
 use std::fmt;
 
 use crate::cpu::Cpu;
+use crate::dtype::DType;
 use crate::error::{Error, Result};
 use crate::tensor::Tensor;
 
@@ -111,6 +112,9 @@ pub(crate) trait Backend {
 
     /// Inputs share a numeric dtype and a shape. `Div` and `Pow` get floats.
     fn binary(&self, op: BinaryOp, a: &Tensor, b: &Tensor) -> Result<Tensor>;
+
+    /// Turns a bool tensor into ones and zeros of a float dtype.
+    fn mask(&self, x: &Tensor, dtype: DType) -> Result<Tensor>;
 
     /// Inputs share a dtype and a shape. Bools only support `Eq` and `Ne`.
     fn compare(&self, op: CompareOp, a: &Tensor, b: &Tensor) -> Result<Tensor>;

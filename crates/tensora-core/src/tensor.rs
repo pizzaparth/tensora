@@ -161,6 +161,9 @@ impl Tensor {
         if dtype == self.dtype() {
             return Ok(self.clone());
         }
+        if self.dtype() == DType::Bool && dtype.is_float() {
+            return self.device.backend().mask(self, dtype);
+        }
         let storage = match self.dtype() {
             DType::F32 => {
                 cast_float(self.to_vec::<f32>()?.into_iter().map(f64::from).collect(), dtype)?

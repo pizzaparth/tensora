@@ -7,6 +7,7 @@ mod backend;
 mod cpu;
 mod dtype;
 mod error;
+mod gemm;
 mod layout;
 mod linalg;
 mod ops;
