@@ -34,7 +34,7 @@ Distributed training, mixed precision, a JIT compiler, ONNX import, transformers
 | Layer | Choice | Reason |
 |---|---|---|
 | Core | Rust (stable) | Fast and memory-safe, with simple packaging into Python wheels. |
-| CPU parallelism | `rayon`, optional feature | Simple data parallelism for large kernels. |
+| CPU parallelism | `rayon`, optional feature | Splits large kernels over threads. The number of threads never changes a result. |
 | Python bindings | PyO3 + `maturin` | Standard Rust-to-Python route. PyO3 0.30 supports the local Python 3.15. |
 | Python layer | Python 3.11+, NumPy | NumPy is used for data interchange only, never for the maths. |
 | CLI | `argparse` and `rich` | Live training progress in the terminal. |
@@ -270,9 +270,10 @@ Mark an item done only when its tests pass. A milestone is done when its exit ch
 **Exit check:** both demos run from a clean install, the page holds 60 fps on a recent laptop, and Lighthouse scores at least 90 for accessibility, best practices and SEO, and at least 80 for performance.
 
 ### M7: Performance and release
-- [ ] Benchmark suite against NumPy and PyTorch CPU
-- [ ] Cache-blocked, parallel matmul
-- [ ] Buffer reuse and fused element-wise kernels, kept only if benchmarks justify them
+- [x] Benchmark suite against NumPy and PyTorch CPU
+- [x] Cache-blocked, parallel matmul
+- [x] Parallel element-wise and window kernels
+- [x] Buffer reuse: tried a caching allocator (`mimalloc`), measured no gain, removed it
 - [ ] Tutorial, API reference and design notes
 - [ ] README with demo GIF, benchmark table and architecture diagram
 - [ ] CI for lint, types and tests

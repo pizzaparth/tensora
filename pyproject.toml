@@ -54,7 +54,7 @@ known-first-party = ["tensora"]
 
 [tool.mypy]
 strict = true
-files = ["python", "tests"]
+files = ["python", "tests", "examples", "benchmarks", "scripts"]
 
 [[tool.mypy.overrides]]
 module = "torch.*"

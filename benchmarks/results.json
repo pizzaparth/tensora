@@ -1,0 +1,38 @@
+{
+  "machine": "Apple M5, 10 cores, Darwin",
+  "versions": {
+    "tensora": "0.1.0",
+    "numpy": "2.5.5",
+    "torch": "2.16.0"
+  },
+  "ms": {
+    "a * b + a, 1000 x 1000": {
+      "tensora": 0.1704,
+      "numpy": 0.1903,
+      "torch": 0.0883
+    },
+    "sum over rows, 1000 x 1000": {
+      "tensora": 0.094,
+      "numpy": 0.0604,
+      "torch": 0.0295
+    },
+    "matmul, 64 x 64": {
+      "tensora": 0.0075,
+      "numpy": 0.0016,
+      "torch": 0.0016
+    },
+    "matmul, 512 x 512": {
+      "tensora": 0.7055,
+      "numpy": 0.1759,
+      "torch": 0.176
+    },
+    "training step, MLP": {
+      "tensora": 1.1833,
+      "torch": 0.2962
+    },
+    "training step, CNN": {
+      "tensora": 5.5858,
+      "torch": 1.2072
+    }
+  }
+}
