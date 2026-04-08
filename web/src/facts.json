@@ -1,0 +1,47 @@
+{
+  "neuron": {
+    "w": {
+      "value": 0.8,
+      "grad": -0.5635
+    },
+    "x": {
+      "value": 1.5,
+      "grad": -0.3005
+    },
+    "b": {
+      "value": -0.4,
+      "grad": -0.3756
+    },
+    "y": {
+      "value": 1.0,
+      "grad": 0.6719
+    },
+    "product": {
+      "value": 1.2,
+      "grad": -0.3756
+    },
+    "sum": {
+      "value": 0.8,
+      "grad": -0.3756
+    },
+    "tanh": {
+      "value": 0.664,
+      "grad": -0.6719
+    },
+    "error": {
+      "value": -0.336,
+      "grad": -0.6719
+    },
+    "loss": {
+      "value": 0.1129,
+      "grad": 1.0
+    }
+  },
+  "gradchecks": 48,
+  "parameters": 4547,
+  "steps": 400,
+  "accuracy": 0.9967,
+  "explained": 0.9846,
+  "firstLoss": 1.1656,
+  "lastLoss": 0.0181
+}
