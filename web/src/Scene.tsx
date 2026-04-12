@@ -1,0 +1,305 @@
+import { Canvas, type ThreeEvent, useFrame, useThree } from "@react-three/fiber";
+import { useEffect, useMemo, useRef, useState } from "react";
+import * as THREE from "three";
+import { journey, skyAt } from "./journey";
+import { EXTENT, type Landscape, loadLandscape, pointAt, RELIEF } from "./landscape";
+
+const COLOURS = /* glsl */ `
+  vec3 lossColour(float h) {
+    vec3 deep = vec3(0.106, 0.122, 0.659);
+    vec3 magenta = vec3(0.878, 0.212, 0.549);
+    vec3 lilac = vec3(0.718, 0.651, 0.949);
+    vec3 ice = vec3(0.914, 0.933, 0.969);
+    vec3 c = mix(deep, magenta, smoothstep(0.10, 0.44, h));
+    c = mix(c, lilac, smoothstep(0.44, 0.68, h));
+    return mix(c, ice, smoothstep(0.68, 0.95, h));
+  }
+`;
+
+const TERRAIN_VERTEX = /* glsl */ `
+  attribute float level;
+  uniform float uRise;
+  varying float vLevel;
+  varying vec3 vWorld;
+  varying vec3 vNormal;
+  void main() {
+    vLevel = level;
+    vec3 p = position;
+    p.y *= uRise;
+    vNormal = normalize(vec3(normal.x * uRise, normal.y, normal.z * uRise));
+    vWorld = p;
+    gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+  }
+`;
+
+const TERRAIN_FRAGMENT = /* glsl */ `
+  uniform vec3 uSky;
+  uniform float uCurrent;
+  varying float vLevel;
+  varying vec3 vWorld;
+  varying vec3 vNormal;
+  ${COLOURS}
+  // Coverage of a line of the given width, in pixels, where value is a whole number.
+  float contour(float value, float width) {
+    float slope = max(fwidth(value), 1e-5);
+    float away = abs(fract(value - 0.5) - 0.5) / slope;
+    // Lines fade out where they would be closer together than the pixels.
+    return (1.0 - smoothstep(width - 0.5, width + 0.5, away)) * (1.0 - smoothstep(0.15, 0.5, slope));
+  }
+  void main() {
+    vec3 n = normalize(vNormal);
+    vec3 view = normalize(cameraPosition - vWorld);
+    vec3 colour = lossColour(vLevel);
+    float light = dot(n, normalize(vec3(-0.5, 0.75, -0.45)));
+    colour *= 0.74 + 0.40 * light;
+    colour += 0.16 * pow(1.0 - max(dot(n, view), 0.0), 3.0);
+
+    vec3 line = vLevel > 0.5 ? vec3(0.071, 0.063, 0.290) : vec3(0.914, 0.933, 0.969);
+    colour = mix(colour, line, 0.20 * contour(vLevel * 60.0, 0.5));
+    colour = mix(colour, line, 0.50 * contour(vLevel * 12.0, 0.8));
+
+    // Every point on this line has the loss that the readout shows.
+    float near = abs(vLevel - uCurrent) / max(fwidth(vLevel), 1e-5);
+    colour = mix(colour, vec3(1.0), 0.95 * (1.0 - smoothstep(1.0, 2.2, near)));
+
+    float edge = max(abs(vWorld.x), abs(vWorld.z)) / ${EXTENT.toFixed(1)};
+    float haze = smoothstep(9.0, 26.0, distance(cameraPosition, vWorld)) * 0.75;
+    haze = max(haze, smoothstep(0.72, 0.99, edge));
+    gl_FragColor = vec4(mix(colour, uSky, haze), 1.0);
+  }
+`;
+
+const PATH_VERTEX = /* glsl */ `
+  varying float vAlong;
+  void main() {
+    vAlong = uv.x;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const PATH_FRAGMENT = /* glsl */ `
+  uniform float uShare;
+  uniform float uDrawn;
+  varying float vAlong;
+  void main() {
+    if (vAlong > uDrawn) discard;
+    // The part ahead is dashed, the part behind is solid.
+    if (vAlong > uShare && fract(vAlong * 70.0) > 0.45) discard;
+    gl_FragColor = vec4(1.0, 0.824, 0.247, 1.0);
+  }
+`;
+
+/** Camera around the current point: share of the path, distance, then the
+ * angles above the ground and around the point, in degrees. The last two
+ * numbers move the point right and down, as shares of the screen. */
+const SHOTS = [
+  [0, 10, 25, 208, 0.2, 0.04],
+  [0.2, 8, 24, 186, 0.22, 0],
+  [0.5, 7.5, 27, 122, 0.05, 0.33],
+  [0.78, 7.5, 30, 150, 0.2, 0.06],
+  [1, 9.5, 36, 196, 0.2, 0.05],
+] as const;
+
+function shotAt(share: number) {
+  const next = Math.max(1, SHOTS.findIndex(([at]) => share <= at));
+  const [a, b] = [SHOTS[next - 1]!, SHOTS[next]!];
+  const f = THREE.MathUtils.smoothstep(share, a[0], b[0]);
+  const mix = (i: 1 | 2 | 3 | 4 | 5) => a[i] + (b[i] - a[i]) * f;
+  return { distance: mix(1), above: mix(2), around: mix(3), right: mix(4), down: mix(5) };
+}
+
+function useTerrain(land: Landscape, every: number) {
+  return useMemo(() => {
+    const count = Math.floor((land.size - 1) / every) + 1;
+    const geometry = new THREE.PlaneGeometry(EXTENT * 2, EXTENT * 2, count - 1, count - 1);
+    geometry.rotateX(-Math.PI / 2);
+    const position = geometry.getAttribute("position") as THREE.BufferAttribute;
+    const level = new Float32Array(position.count);
+    for (let i = 0; i < position.count; i++) {
+      const h = land.heights[Math.floor(i / count) * every * land.size + (i % count) * every]!;
+      level[i] = h;
+      position.setY(i, h * RELIEF);
+    }
+    geometry.setAttribute("level", new THREE.BufferAttribute(level, 1));
+    geometry.computeVertexNormals();
+    return geometry;
+  }, [land, every]);
+}
+
+interface Ball {
+  x: number;
+  z: number;
+  vx: number;
+  vz: number;
+  drop: number;
+  age: number;
+}
+
+const BALLS = 24;
+const LIFE = 9;
+const RADIUS = 0.13;
+
+/** Moves a ball down the measured slope. Returns false once it is gone. */
+function roll(ball: Ball, land: Landscape, dt: number): boolean {
+  ball.age += dt;
+  if (ball.drop > 0) {
+    ball.drop = Math.max(0, ball.drop - dt * (2 + ball.age * 14));
+    return true;
+  }
+  const e = 0.08;
+  const slopeX = (land.height(ball.x + e, ball.z) - land.height(ball.x - e, ball.z)) / (2 * e);
+  const slopeZ = (land.height(ball.x, ball.z + e) - land.height(ball.x, ball.z - e)) / (2 * e);
+  const drag = Math.exp(-0.9 * dt);
+  ball.vx = (ball.vx - 7 * slopeX * dt) * drag;
+  ball.vz = (ball.vz - 7 * slopeZ * dt) * drag;
+  ball.x += ball.vx * dt;
+  ball.z += ball.vz * dt;
+  return ball.age < LIFE && Math.max(Math.abs(ball.x), Math.abs(ball.z)) < EXTENT * 0.95;
+}
+
+function World({ land, small }: { land: Landscape; small: boolean }) {
+  const terrain = useTerrain(land, small ? 2 : 1);
+  const { camera, size, invalidate } = useThree();
+  const state = useRef({ share: journey.share, rise: 0, balls: [] as Ball[] });
+  const marker = useRef<THREE.Mesh>(null);
+  const balls = useRef<THREE.InstancedMesh>(null);
+
+  const tube = useMemo(() => {
+    const points = land.path
+      .filter((_, i) => i % 4 === 0 || i === land.path.length - 1)
+      .map((p) => new THREE.Vector3(p.x, land.height(p.x, p.z) + 0.05, p.z));
+    return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 400, 0.035, 6);
+  }, [land]);
+
+  // Built by hand, because a <shaderMaterial> copies its uniforms and would
+  // not see the changes made on every frame.
+  const materials = useMemo(
+    () => ({
+      terrain: new THREE.ShaderMaterial({
+        vertexShader: TERRAIN_VERTEX,
+        fragmentShader: TERRAIN_FRAGMENT,
+        uniforms: {
+          uSky: { value: new THREE.Vector3() },
+          uRise: { value: 0 },
+          uCurrent: { value: 1 },
+        },
+        side: THREE.DoubleSide,
+      }),
+      path: new THREE.ShaderMaterial({
+        vertexShader: PATH_VERTEX,
+        fragmentShader: PATH_FRAGMENT,
+        uniforms: { uShare: { value: 0 }, uDrawn: { value: 0 } },
+      }),
+    }),
+    [],
+  );
+
+  useEffect(() => {
+    journey.wake = invalidate;
+    journey.drop = (x, z) => {
+      const list = state.current.balls;
+      if (list.length === BALLS) list.shift();
+      list.push({ x, z, vx: 0, vz: 0, drop: 2.5, age: 0 });
+      invalidate();
+    };
+    invalidate();
+    return () => {
+      journey.wake = () => {};
+      journey.drop = () => {};
+    };
+  }, [invalidate]);
+
+  useFrame((_, delta) => {
+    const now = state.current;
+    // The first frame after a pause reports the whole pause.
+    const dt = Math.min(delta, 1 / 30);
+    now.rise = Math.min(1, now.rise + dt / 1.8);
+    now.share += (journey.share - now.share) * (1 - Math.exp(-7 * dt));
+    if (Math.abs(journey.share - now.share) < 0.0002) now.share = journey.share;
+
+    const { uniforms: surface } = materials.terrain;
+    const { uniforms: trail } = materials.path;
+    const rise = 1 - (1 - now.rise) ** 3;
+    const point = pointAt(land.path, now.share);
+    const ground = land.height(point.x, point.z);
+    surface.uRise!.value = rise;
+    surface.uCurrent!.value = ground / RELIEF;
+    const [r, g, b] = skyAt(now.share);
+    surface.uSky!.value.set(r / 255, g / 255, b / 255);
+    trail.uShare!.value = now.share;
+    trail.uDrawn!.value = THREE.MathUtils.smoothstep(now.rise, 0.55, 1) * 1.001;
+
+    const { distance, above, around, right, down } = shotAt(now.share);
+    const [up, turn] = [THREE.MathUtils.degToRad(above), THREE.MathUtils.degToRad(around)];
+    const reach = distance * (small ? 1.25 : 1) * (1 + 0.25 * (1 - rise));
+    const x = point.x + reach * Math.cos(up) * Math.cos(turn);
+    const z = point.z + reach * Math.cos(up) * Math.sin(turn);
+    camera.position.set(x, Math.max(ground + reach * Math.sin(up), land.height(x, z) + 1), z);
+    camera.lookAt(point.x, ground, point.z);
+    // Keeps the current point clear of the text, which is on the left on wide
+    // screens and at the bottom on narrow ones.
+    const { width, height } = size;
+    (camera as THREE.PerspectiveCamera).setViewOffset(
+      width, height, small ? 0 : -width * right, height * (small ? 0.22 : -down), width, height,
+    );
+
+    if (marker.current) {
+      marker.current.position.set(point.x, ground * rise + RADIUS, point.z);
+      marker.current.scale.setScalar(THREE.MathUtils.smoothstep(now.rise, 0.4, 0.7));
+    }
+    if (balls.current) {
+      now.balls = now.balls.filter((ball) => roll(ball, land, dt));
+      const matrix = new THREE.Matrix4();
+      now.balls.forEach((ball, i) => {
+        const scale = Math.min(1, (LIFE - ball.age) * 2);
+        matrix.makeScale(scale, scale, scale);
+        matrix.setPosition(ball.x, land.height(ball.x, ball.z) + RADIUS + ball.drop, ball.z);
+        balls.current!.setMatrixAt(i, matrix);
+      });
+      balls.current.count = now.balls.length;
+      balls.current.instanceMatrix.needsUpdate = true;
+    }
+    // Frames are drawn only while something moves.
+    if (now.rise < 1 || now.share !== journey.share || now.balls.length > 0) invalidate();
+  });
+
+  const onClick = (event: ThreeEvent<MouseEvent>) => {
+    if (event.delta < 6) journey.drop(event.point.x, event.point.z);
+  };
+
+  return (
+    <>
+      <hemisphereLight args={["#ffffff", "#ff9a5c", 3.4]} />
+      <mesh geometry={terrain} material={materials.terrain} onClick={onClick} />
+      <mesh geometry={tube} material={materials.path} />
+      <mesh ref={marker}>
+        <sphereGeometry args={[RADIUS * 1.3, 32, 24]} />
+        <meshStandardMaterial color="#ffd23f" roughness={0.35} />
+      </mesh>
+      <instancedMesh ref={balls} args={[undefined, undefined, BALLS]} frustumCulled={false}>
+        <sphereGeometry args={[RADIUS, 24, 16]} />
+        <meshStandardMaterial color="#ffd23f" roughness={0.35} />
+      </instancedMesh>
+    </>
+  );
+}
+
+export default function Scene() {
+  const [land, setLand] = useState<Landscape>();
+  const small = window.innerWidth < 800;
+  useEffect(() => {
+    loadLandscape().then(setLand, (error) => console.error(error));
+  }, []);
+  if (!land) return null;
+  return (
+    <Canvas
+      flat
+      frameloop="demand"
+      dpr={[1, small ? 1.5 : 2]}
+      camera={{ fov: 42, near: 0.1, far: 80 }}
+      gl={{ antialias: true, alpha: true }}
+    >
+      <World land={land} small={small} />
+    </Canvas>
+  );
+}
