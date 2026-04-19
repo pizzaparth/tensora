@@ -1,0 +1,484 @@
+:root {
+  --sky: 233 238 247;
+  --stretch: 94%;
+  --ink: #12104a;
+  --soft: #3a3870;
+  --accent: #a3145c;
+  --line: rgb(18 16 74 / 0.25);
+  --margin: clamp(1.25rem, 5vw, 5rem);
+  color-scheme: light;
+  background: rgb(var(--sky));
+  font: 400 1.125rem/1.6 "Hanken Grotesk Variable", system-ui, sans-serif;
+  color: var(--ink);
+  -webkit-text-size-adjust: 100%;
+}
+
+:root[data-light="night"] {
+  --ink: #f3f5fb;
+  --soft: #d5d3f5;
+  --accent: #ffa3cf;
+  --line: rgb(243 245 251 / 0.3);
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+
+.stage {
+  position: fixed;
+  inset: 0;
+  height: 100lvh;
+}
+
+/* Keeps text readable where the terrain passes behind it. */
+.veil {
+  position: fixed;
+  inset: 0;
+  height: 100lvh;
+  pointer-events: none;
+  background: linear-gradient(
+    to right,
+    rgb(var(--sky) / 0.96) 0,
+    rgb(var(--sky) / 0.92) calc(var(--margin) + 33rem),
+    rgb(var(--sky) / 0) calc(var(--margin) + 50rem)
+  );
+}
+
+/* The still picture belongs to the top of the page and scrolls away. */
+.stage:has(img) {
+  position: absolute;
+  height: 100svh;
+}
+
+.stage img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* Clicks between the texts reach the terrain. */
+main {
+  position: relative;
+  pointer-events: none;
+}
+
+main .text,
+main .graph {
+  pointer-events: auto;
+}
+
+section {
+  display: flex;
+  align-items: center;
+  min-height: 100svh;
+  margin-bottom: 70svh;
+  padding: 4rem var(--margin);
+}
+
+section:last-child {
+  margin-bottom: 0;
+}
+
+.text {
+  width: min(38rem, 100%);
+}
+
+.text > * + * {
+  margin-top: 1.25rem;
+}
+
+h1,
+h2 {
+  font-family: "Anybody Variable", system-ui, sans-serif;
+  font-weight: 850;
+  font-stretch: var(--stretch);
+  line-height: 0.95;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+
+h1 {
+  font-size: clamp(3.4rem, 11.5vw, 11rem);
+}
+
+h2 {
+  font-size: clamp(2.1rem, 5vw, 4.6rem);
+}
+
+.text > :is(h1, h2) + * {
+  margin-top: 1.75rem;
+}
+
+.text p {
+  max-width: 34rem;
+  text-wrap: pretty;
+}
+
+.text .lead {
+  font-size: 1.5rem;
+  line-height: 1.35;
+  font-weight: 550;
+}
+
+.note {
+  font-size: 1rem;
+  color: var(--soft);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.button {
+  padding: 0.7rem 1.25rem;
+  border: 2px solid var(--ink);
+  border-radius: 0.4rem;
+  background: rgb(var(--sky) / 0.6);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 650;
+  line-height: 1.3;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.button-main,
+.button:hover {
+  background: var(--ink);
+  color: rgb(var(--sky));
+}
+
+.button-main:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+
+/* Code */
+
+.code,
+code,
+.output {
+  font-family: "Martian Mono Variable", ui-monospace, monospace;
+  font-size: 0.82em;
+}
+
+.code {
+  overflow-x: auto;
+  font-size: 0.8rem;
+  line-height: 1.75;
+  padding-left: 1.25rem;
+  border-left: 3px solid var(--line);
+}
+
+.code code {
+  font-size: inherit;
+}
+
+.text .output {
+  font-weight: 600;
+}
+
+.keyword {
+  color: var(--accent);
+}
+
+.string,
+.number,
+.comment {
+  color: var(--soft);
+}
+
+.install {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem;
+}
+
+.install .code {
+  max-width: 100%;
+  padding-block: 0.5rem;
+}
+
+/* Stands on its own ground, as a terminal window does. */
+picture,
+.recording {
+  display: block;
+}
+
+.recording {
+  width: min(26rem, 100%);
+  height: auto;
+  border-radius: 0.6rem;
+}
+
+/* The forward and backward pass */
+
+.passes {
+  --forward: 1;
+  --backward: 1;
+  display: block;
+  height: 320svh;
+  padding-block: 0;
+}
+
+.hold {
+  position: sticky;
+  top: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 34rem) minmax(0, 1fr);
+  align-items: center;
+  gap: 2rem;
+  height: 100svh;
+}
+
+.graph {
+  justify-self: center;
+  width: 100%;
+  max-width: 40rem;
+  height: min(86svh, 44rem);
+  overflow: visible;
+}
+
+.stages {
+  display: grid;
+}
+
+.stages > * + * {
+  margin-top: 1rem;
+}
+
+[data-pass="forward"] .stage-backward,
+[data-pass="backward"] .stage-forward {
+  opacity: 0.72;
+}
+
+/* --lit and --passed go from 0 to 1 as the front of each pass crosses. */
+.graph g {
+  --lit: clamp(0, (var(--forward) * 1.2 - var(--at)) * 5, 1);
+  --passed: clamp(0, (var(--backward) * 1.2 - var(--back)) * 5, 1);
+}
+
+.node {
+  fill: rgb(var(--sky));
+  stroke: #f3f5fb;
+  stroke-width: 2.5;
+  stroke-opacity: calc(0.35 + 0.65 * var(--lit));
+}
+
+.node-backward {
+  fill: #e0368c;
+  stroke: #ffa3cf;
+  stroke-opacity: 1;
+  opacity: var(--passed);
+}
+
+.edge {
+  stroke: #f3f5fb;
+  stroke-width: 2.5;
+  stroke-opacity: 0.3;
+}
+
+.edge-forward {
+  stroke-opacity: 1;
+  stroke-width: 4;
+  stroke-dasharray: 1 1.1;
+  stroke-dashoffset: calc(1 - var(--lit));
+}
+
+.edge-backward {
+  stroke: #ff7dbb;
+  stroke-opacity: 1;
+  stroke-width: 7;
+  stroke-dasharray: 1 1.1;
+  stroke-dashoffset: calc(var(--passed) - 1);
+}
+
+.graph text {
+  fill: #f3f5fb;
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+}
+
+.graph .symbol {
+  font-weight: 700;
+}
+
+.graph .value {
+  font-weight: 650;
+  opacity: var(--lit);
+}
+
+.graph .grad {
+  fill: #ffa3cf;
+  font-weight: 650;
+  opacity: var(--passed);
+}
+
+/* Benchmarks */
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+}
+
+caption {
+  padding-bottom: 0.75rem;
+  text-align: left;
+  color: var(--soft);
+}
+
+th,
+td {
+  padding: 0.5rem 0 0.5rem 1rem;
+  text-align: right;
+  font-weight: 400;
+}
+
+th:first-child {
+  padding-left: 0;
+  text-align: left;
+}
+
+thead th {
+  font-weight: 650;
+  border-bottom: 2px solid var(--line);
+}
+
+td:nth-child(2) {
+  font-weight: 700;
+}
+
+/* Loss readout */
+
+.readout {
+  position: fixed;
+  right: calc(var(--margin) - 1rem);
+  bottom: 1.25rem;
+  padding: 0.6rem 1rem;
+  border-radius: 0.4rem;
+  background: rgb(var(--sky) / 0.95);
+  display: grid;
+  justify-items: end;
+  font-size: 0.95rem;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.readout[hidden] {
+  display: none;
+}
+
+.readout-loss {
+  font-family: "Anybody Variable", system-ui, sans-serif;
+  font-size: 2.5rem;
+  font-weight: 800;
+  font-stretch: 80%;
+  line-height: 1;
+}
+
+@media (max-width: 799px) {
+  :root {
+    font-size: 1rem;
+  }
+
+  /* The text covers the full width here, so each section brings its own veil
+     and the terrain shows between them. */
+  .veil {
+    display: none;
+  }
+
+  section {
+    min-height: 0;
+    margin-bottom: 85svh;
+    padding-block: 6rem 7rem;
+    background: linear-gradient(
+      rgb(var(--sky) / 0),
+      rgb(var(--sky) / 0.92) 5rem calc(100% - 5rem),
+      rgb(var(--sky) / 0)
+    );
+  }
+
+  section:last-child {
+    padding-bottom: 8rem;
+    background: linear-gradient(rgb(var(--sky) / 0), rgb(var(--sky) / 0.92) 5rem);
+  }
+
+  .hero {
+    align-items: flex-end;
+    min-height: 100svh;
+    padding-block: 45svh 6.5rem;
+    background: linear-gradient(rgb(var(--sky) / 0) 25svh, rgb(var(--sky) / 0.94) 48svh 90%, rgb(var(--sky) / 0));
+  }
+
+  h1 {
+    font-size: min(17vw, 6rem);
+  }
+
+  h2 {
+    font-size: min(10vw, 4rem);
+  }
+
+  .text .lead {
+    font-size: 1.25rem;
+  }
+
+  .code {
+    font-size: 0.68rem;
+  }
+
+  .hold {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 1rem;
+    padding-block: 2rem 5rem;
+  }
+
+  .passes {
+    padding-block: 0;
+  }
+
+  .graph {
+    height: 100%;
+  }
+
+  .stages > * {
+    grid-area: 1 / 1;
+    margin: 0;
+  }
+
+  [data-pass="forward"] .stage-backward,
+  [data-pass="backward"] .stage-forward {
+    visibility: hidden;
+  }
+
+  .passes .note {
+    display: none;
+  }
+
+  th,
+  td {
+    padding-left: 0.6rem;
+    font-size: 0.875rem;
+  }
+
+  .readout {
+    right: 0.75rem;
+    bottom: 0.75rem;
+  }
+
+  .readout-loss {
+    font-size: 1.75rem;
+  }
+}
