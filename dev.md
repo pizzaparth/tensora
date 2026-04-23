@@ -2,7 +2,7 @@
 
 Requirements live in [Tensora.md](Tensora.md). This file records what gets built, in what order, and how far along it is.
 
-**Status:** M0 to M5 complete. **Next:** M6.
+**Status:** M0 to M6 complete. **Next:** M7.
 
 ## 1. What it is
 
@@ -40,7 +40,6 @@ Distributed training, mixed precision, a JIT compiler, ONNX import, transformers
 | CLI | `argparse` and `rich` | Live training progress in the terminal. |
 | Landing page | React + TypeScript, built with Vite | One React app, exported as static files. |
 | Landing page 3D | Three.js through React Three Fiber, custom GLSL shaders | Renders the loss landscape. MIT licensed. |
-| Landing page motion | Motion | Links scroll position to the camera and type. MIT licensed. |
 | Tests | `cargo test`, `pytest`, `hypothesis` | PyTorch is a test-only reference and never a runtime dependency. |
 | Lint and types | `clippy`, `rustfmt`, `ruff`, `mypy`, `tsc` | Run locally before every push. |
 | Hosting | GitHub Pages | Free for public repositories. |
@@ -114,7 +113,7 @@ tensora demo spiral
 
 | Command | What it does |
 |---|---|
-| `tensora demo spiral` | Trains a small MLP with live loss and accuracy, draws the decision boundary in the terminal, and saves the model |
+| `tensora demo spiral` | Trains a small MLP with live loss and accuracy, and draws the decision boundary in the terminal. `--save` keeps the model |
 | `tensora demo mnist` | Downloads MNIST once, trains the CNN, and prints test accuracy with sample predictions |
 | `tensora inspect model.tnsr` | Lists the layers, shapes, dtypes and metadata in a saved file |
 | `tensora gradcheck` | Runs the gradient checks on every differentiable op |
@@ -255,17 +254,17 @@ Mark an item done only when its tests pass. A milestone is done when its exit ch
 **Exit check:** the CNN reaches at least 98% MNIST test accuracy on CPU.
 
 ### M6: Local demos and landing page
-- [ ] `tensora demo spiral`
-- [ ] `tensora demo mnist`
-- [ ] Terminal recording of the demo
-- [ ] Export the real loss landscape and optimizer path
-- [ ] Terrain shader with contours and loss colour scale
-- [ ] Scroll-driven camera, loss readout and responsive headlines
-- [ ] Forward and backward graph sequence
-- [ ] Code, proof and install sections with final copy
-- [ ] Ball interaction
-- [ ] Reduced-motion, no-WebGL, keyboard and mobile pass
-- [ ] Deploy to GitHub Pages
+- [x] `tensora demo spiral`
+- [x] `tensora demo mnist`
+- [x] Terminal recording of the demo
+- [x] Export the real loss landscape and optimizer path
+- [x] Terrain shader with contours and loss colour scale
+- [x] Scroll-driven camera, loss readout and responsive headlines
+- [x] Forward and backward graph sequence
+- [x] Code, proof and install sections with final copy
+- [x] Ball interaction
+- [x] Reduced-motion, no-WebGL, keyboard and mobile pass
+- [x] Deploy to GitHub Pages
 
 **Exit check:** both demos run from a clean install, the page holds 60 fps on a recent laptop, and Lighthouse scores at least 90 for accessibility, best practices and SEO, and at least 80 for performance.
 
