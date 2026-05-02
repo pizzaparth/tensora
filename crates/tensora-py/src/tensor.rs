@@ -8,6 +8,10 @@ use tensora_core::{CompareOp, Error, Result as CoreResult, Tensor, Var, Windows}
 
 use crate::convert::{axes, dtype, from_python, raise, scalar, scalar_to_py, to_numpy, varargs};
 
+/// An array of numbers with any number of axes.
+///
+/// Operators work element by element and broadcast. Slices and transposes are
+/// views. If `requires_grad` is set, `backward` can collect a gradient here.
 #[pyclass(name = "Tensor", module = "tensora", frozen, subclass)]
 #[derive(Clone)]
 pub struct PyTensor(pub Var);
@@ -115,6 +119,7 @@ impl PyTensor {
         None
     }
 
+    /// Size along each axis.
     #[getter]
     fn shape<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyTuple>> {
         PyTuple::new(py, self.0.shape())
@@ -126,21 +131,25 @@ impl PyTensor {
         PyTuple::new(py, self.0.value().strides())
     }
 
+    /// Name of the element type, such as "float32".
     #[getter]
     fn dtype(&self) -> &'static str {
         self.0.dtype().name()
     }
 
+    /// Where the values are kept. Always "cpu" for now.
     #[getter]
     fn device(&self) -> String {
         self.0.value().device().to_string()
     }
 
+    /// Number of axes.
     #[getter]
     fn ndim(&self) -> usize {
         self.0.shape().len()
     }
 
+    /// Number of elements.
     #[getter]
     fn numel(&self) -> usize {
         self.0.value().numel()
@@ -256,37 +265,45 @@ impl PyTensor {
         wrap(self.0.to_dtype(crate::convert::dtype(Some(dtype), self.0.dtype())?))
     }
 
+    /// The same elements in another shape. One size may be -1.
     #[pyo3(signature = (*shape))]
     fn reshape(&self, shape: &Bound<'_, PyTuple>) -> PyResult<PyTensor> {
         wrap(self.0.reshape(&varargs(shape)?))
     }
 
+    /// Axes in another order, as a view.
     #[pyo3(signature = (*axes))]
     fn permute(&self, axes: &Bound<'_, PyTuple>) -> PyResult<PyTensor> {
         wrap(self.0.permute(&varargs(axes)?))
     }
 
+    /// Swaps two axes, as a view.
     fn transpose(&self, a: isize, b: isize) -> PyResult<PyTensor> {
         wrap(self.0.transpose(a, b))
     }
 
+    /// Repeats axes of size 1 to fill a larger shape, as a view.
     #[pyo3(signature = (*shape))]
     fn broadcast_to(&self, shape: &Bound<'_, PyTuple>) -> PyResult<PyTensor> {
         wrap(self.0.broadcast_to(&crate::sizes(varargs(shape)?)?))
     }
 
+    /// Adds an axis of size 1.
     fn unsqueeze(&self, axis: isize) -> PyResult<PyTensor> {
         wrap(self.0.unsqueeze(axis))
     }
 
+    /// Removes an axis of size 1.
     fn squeeze(&self, axis: isize) -> PyResult<PyTensor> {
         wrap(self.0.squeeze(axis))
     }
 
+    /// Main diagonal of a matrix, as a view.
     fn diagonal(&self) -> PyResult<PyTensor> {
         wrap(self.0.diagonal())
     }
 
+    /// Picks positions along an axis. `indices` has dtype int64.
     fn index_select(&self, axis: isize, indices: &Bound<'_, PyTensor>) -> PyResult<PyTensor> {
         wrap(self.0.index_select(axis, &indices.get().0.value()))
     }
@@ -296,30 +313,37 @@ impl PyTensor {
         self.0.value().shares_storage(&other.get().0.value())
     }
 
+    /// Absolute value of each element.
     fn abs(&self) -> PyResult<PyTensor> {
         wrap(self.0.abs())
     }
 
+    /// e to the power of each element.
     fn exp(&self) -> PyResult<PyTensor> {
         wrap(self.0.exp())
     }
 
+    /// Natural logarithm of each element.
     fn log(&self) -> PyResult<PyTensor> {
         wrap(self.0.log())
     }
 
+    /// Square root of each element.
     fn sqrt(&self) -> PyResult<PyTensor> {
         wrap(self.0.sqrt())
     }
 
+    /// Sine of each element, in radians.
     fn sin(&self) -> PyResult<PyTensor> {
         wrap(self.0.sin())
     }
 
+    /// Cosine of each element, in radians.
     fn cos(&self) -> PyResult<PyTensor> {
         wrap(self.0.cos())
     }
 
+    /// Hyperbolic tangent of each element.
     fn tanh(&self) -> PyResult<PyTensor> {
         wrap(self.0.tanh())
     }
@@ -329,10 +353,12 @@ impl PyTensor {
         wrap(self.0.erf())
     }
 
+    /// Each element, or 0 where it is negative.
     fn relu(&self) -> PyResult<PyTensor> {
         wrap(self.0.relu())
     }
 
+    /// 1 / (1 + exp(-x)) for each element.
     fn sigmoid(&self) -> PyResult<PyTensor> {
         wrap(self.0.sigmoid())
     }
@@ -347,25 +373,30 @@ impl PyTensor {
         wrap(self.0.log_softmax(axis))
     }
 
+    /// Positive values that sum to 1 along an axis.
     fn softmax(&self, axis: isize) -> PyResult<PyTensor> {
         wrap(self.0.log_softmax(axis).and_then(|x| x.exp()))
     }
 
+    /// Sum over an axis, several axes, or everything.
     #[pyo3(signature = (axis=None, keepdim=false))]
     fn sum(&self, axis: Option<&Bound<'_, PyAny>>, keepdim: bool) -> PyResult<PyTensor> {
         wrap(self.0.sum(axes(axis)?.as_deref(), keepdim))
     }
 
+    /// Mean over an axis, several axes, or everything.
     #[pyo3(signature = (axis=None, keepdim=false))]
     fn mean(&self, axis: Option<&Bound<'_, PyAny>>, keepdim: bool) -> PyResult<PyTensor> {
         wrap(self.0.mean(axes(axis)?.as_deref(), keepdim))
     }
 
+    /// Smallest element over an axis, several axes, or everything.
     #[pyo3(signature = (axis=None, keepdim=false))]
     fn min(&self, axis: Option<&Bound<'_, PyAny>>, keepdim: bool) -> PyResult<PyTensor> {
         wrap(self.0.min(axes(axis)?.as_deref(), keepdim))
     }
 
+    /// Largest element over an axis, several axes, or everything.
     #[pyo3(signature = (axis=None, keepdim=false))]
     fn max(&self, axis: Option<&Bound<'_, PyAny>>, keepdim: bool) -> PyResult<PyTensor> {
         wrap(self.0.max(axes(axis)?.as_deref(), keepdim))
@@ -387,18 +418,22 @@ impl PyTensor {
         wrap(self.0.argmax(axis))
     }
 
+    /// Matrix product, the same as `self @ other`. Extra axes are batches.
     fn matmul(&self, other: &Bound<'_, PyTensor>) -> PyResult<PyTensor> {
         wrap(self.0.matmul(&other.get().0))
     }
 
+    /// Inner product of two vectors.
     fn dot(&self, other: &Bound<'_, PyTensor>) -> PyResult<PyTensor> {
         wrap(self.0.dot(&other.get().0))
     }
 
+    /// Square root of the sum of squares.
     fn norm(&self) -> PyResult<PyTensor> {
         wrap(self.0.norm())
     }
 
+    /// Sum of the main diagonal.
     fn trace(&self) -> PyResult<PyTensor> {
         wrap(self.0.trace())
     }

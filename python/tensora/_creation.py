@@ -16,10 +16,12 @@ def manual_seed(seed: int) -> None:
 
 
 def zeros(shape: Sequence[int], dtype: DType = "float32") -> Tensor:
+    """Tensor filled with 0, or False for bool."""
     return _core.full(shape, False if dtype == "bool" else 0, dtype)
 
 
 def ones(shape: Sequence[int], dtype: DType = "float32") -> Tensor:
+    """Tensor filled with 1, or True for bool."""
     return _core.full(shape, True if dtype == "bool" else 1, dtype)
 
 
