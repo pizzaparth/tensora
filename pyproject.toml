@@ -29,6 +29,8 @@ Repository = "https://github.com/pizzaparth/tensora"
 
 [dependency-groups]
 dev = ["hypothesis", "maturin>=1.9,<2", "mypy", "pytest", "ruff"]
+# PyTorch is only a reference for tests and benchmarks. Pillow records the demo.
+reference = ["pillow", "torch"]
 
 # Optional: only used to compare results with PyTorch in the tests.
 reference = ["torch"]

@@ -2,35 +2,34 @@
 
 A small deep-learning framework written from scratch, with a Rust engine and a Python API.
 
-> **Status:** early development. Models can be defined, trained, saved and resumed. Convolution comes next. Progress is tracked in [dev.md](dev.md).
+**[See the landing page](https://pizzaparth.github.io/tensora/)**: one real training run, drawn as a landscape you scroll down.
 
-## What works today
+<img src="docs/demo.webp" width="446" alt="Terminal recording: a network learns to separate three spiral arms, and its three colored regions bend until each one covers one arm.">
 
-```python
-import tensora as ts
+`tensora demo spiral` trains this network in your terminal.
 
-ts.manual_seed(0)
-x = ts.randn((4, 3))
-weights = ts.randn((3, 2))
+- **Built from first principles.** Tensors, automatic differentiation, matrix multiplication and convolution are all implemented here. Tensora does not wrap another deep-learning framework.
+- **Checked.** Every differentiable operation is compared with finite differences. Operations are compared with NumPy, and layers and optimizers with PyTorch.
+- **Complete.** You can define, train, evaluate, save and resume a model. A small convolutional network reaches 98.6% on MNIST in three epochs, in under a minute on a laptop CPU.
+- **Repeatable.** A run that was stopped and resumed gives exactly the same parameters as one that never stopped.
 
-y = x @ weights + 1
-print(y.shape)  # (4, 2)
-print(y.mean(axis=0))  # one mean per column
-print(y[::2].T.strides)  # (1, 4): a view, nothing is copied
+## Install
+
+You need [Rust](https://rustup.rs) 1.88 or newer and Python 3.11 or newer.
+
+```bash
+pip install git+https://github.com/pizzaparth/tensora
+tensora demo spiral
 ```
 
-Gradients flow back through any of it:
+| Command | What it does |
+|---|---|
+| `tensora demo spiral` | Trains a small network and draws what it learns |
+| `tensora demo mnist` | Downloads MNIST once, then trains a network to read digits |
+| `tensora gradcheck` | Checks every gradient on your machine |
+| `tensora inspect model.tnsr` | Lists what a saved file holds |
 
-```python
-import tensora as ts
-
-w = ts.tensor([2.0, -1.0], requires_grad=True)
-loss = ((w * ts.tensor([1.0, 3.0])).sum() - 4) ** 2
-loss.backward()
-print(w.grad)  # tensor([-10., -30.], dtype=float32)
-```
-
-Models look the way you would expect:
+## Use
 
 ```python
 import tensora as ts
@@ -51,26 +50,46 @@ print(f"accuracy {history[-1]['val_accuracy']:.0%}")
 ts.save("spiral.tnsr", model.state_dict())
 ```
 
-- N-dimensional tensors with views, slicing and broadcasting
-- Element-wise maths, reductions, batched matrix products and a linear solver
-- Reverse-mode autodiff, with every operation checked against finite differences
-- Computation graphs you can print as Graphviz or JSON
-- Seeded random numbers, so every run can be repeated
-- Strict rules: dtypes never change silently, integer overflow is an error, and messages name the shapes involved
+The engine is also useful by itself. Gradients flow back through any expression:
 
-Results are tested against NumPy on random shapes and values.
+```python
+import tensora as ts
 
-- Layers, losses, SGD, Adam, AdamW, learning-rate schedules and gradient clipping, compared with PyTorch
-- A training loop with validation, early stopping and logs. A resumed run matches an uninterrupted one exactly
-- A [documented file format](docs/file-format.md) that cannot run code when loaded
+w = ts.tensor([2.0, -1.0], requires_grad=True)
+loss = ((w * ts.tensor([1.0, 3.0])).sum() - 4) ** 2
+loss.backward()
+print(w.grad)  # tensor([-10., -30.], dtype=float32)
+```
 
-Two commands come with the package: `tensora inspect model.tnsr` shows what a file holds, and `tensora gradcheck` checks every gradient on your machine.
+The [tutorial](docs/tutorial.md) goes from single tensors to a trained image classifier. The [examples](examples) are complete programs, and the [API reference](docs/api.md) lists everything.
 
-More examples are in [examples](examples). Everything runs on your own CPU. The maths is implemented here: Tensora does not wrap another deep-learning framework.
+## How it works
 
-## Build from source
+```mermaid
+flowchart LR
+    api["Python<br>layers, optimizers, training"] --> autograd["Autodiff<br>records operations,<br>runs them backward"]
+    autograd --> ops["Tensor operations<br>checks, broadcasting, views"]
+    ops --> cpu["CPU kernels<br>blocked matrix product,<br>threads"]
+```
 
-You need [Rust](https://rustup.rs) 1.88 or newer and Python 3.11 or newer.
+Everything right of the first box is Rust, with no `unsafe` code. The [design notes](docs/design.md) explain the decisions: why tensors never change, how `backward` finds its order, and what made matrix multiplication ten times faster. Models are stored in a [documented file format](docs/file-format.md) that cannot run code when loaded.
+
+## Benchmarks
+
+Median time in milliseconds on an Apple M5, 10 cores (macOS), with NumPy 2.5.5 and PyTorch 2.16.0. Lower is better.
+
+| Task | Tensora | NumPy | PyTorch |
+|---|---:|---:|---:|
+| a × b + a, 1000 × 1000 | 0.170 | 0.190 | 0.088 |
+| sum over rows, 1000 × 1000 | 0.094 | 0.060 | 0.029 |
+| matmul, 64 × 64 | 0.007 | 0.002 | 0.002 |
+| matmul, 512 × 512 | 0.706 | 0.176 | 0.176 |
+| training step, MLP | 1.183 | – | 0.296 |
+| training step, CNN | 5.586 | – | 1.207 |
+
+PyTorch is four to five times faster at training these networks. It uses years of tuned kernels, and Tensora aims to be readable first. Run `python benchmarks/run.py` to measure your own machine.
+
+## Develop
 
 ```bash
 git clone https://github.com/pizzaparth/tensora
@@ -78,20 +97,17 @@ cd tensora
 python3 -m venv .venv
 source .venv/bin/activate
 pip install --group dev
-maturin develop
-python -c "import tensora; print(tensora.__version__)"
+maturin develop --release
 ```
 
-## Checks
+These checks have to pass before a commit:
 
 ```bash
-cargo fmt --check
-cargo clippy --all-targets -- -D warnings
-cargo test
-ruff check . && ruff format --check .
-mypy
-pytest
+cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
+ruff format --check . && ruff check . && mypy && pytest
 ```
+
+Tests that compare with PyTorch are skipped unless it is installed (`pip install --group reference`). The tests also run every example in this file and in the tutorial. The landing page is in [web](web), and [dev.md](dev.md) holds the plan and its progress.
 
 ## License
 
