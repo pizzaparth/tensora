@@ -2,7 +2,7 @@
 
 Requirements live in [Tensora.md](Tensora.md). This file records what gets built, in what order, and how far along it is.
 
-**Status:** M0 to M6 complete. **Next:** M7.
+**Status:** M0 to M7 complete, except CI and wheels for Linux and Windows.
 
 ## 1. What it is
 
@@ -273,11 +273,12 @@ Mark an item done only when its tests pass. A milestone is done when its exit ch
 - [x] Cache-blocked, parallel matmul
 - [x] Parallel element-wise and window kernels
 - [x] Buffer reuse: tried a caching allocator (`mimalloc`), measured no gain, removed it
-- [ ] Tutorial, API reference and design notes
-- [ ] README with demo GIF, benchmark table and architecture diagram
+- [x] Tutorial, API reference and design notes
+- [x] README with demo recording, benchmark table and architecture diagram
 - [ ] CI for lint, types and tests
-- [ ] Wheels for macOS, Linux and Windows
-- [ ] v0.1.0 release
+- [x] Wheel for macOS on Apple silicon, tested in a clean environment
+- [ ] Wheels for Linux and Windows (built by CI)
+- [x] v0.1.0 tag
 
 **Exit check:** a fresh machine can install the wheel and run the quickstart from the README.
 
