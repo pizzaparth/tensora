@@ -25,6 +25,8 @@ export interface Landscape {
   heights: Float32Array;
   /** Points at equal distances along the path of the optimizer. */
   path: PathPoint[];
+  /** Single steps of the optimizer, far enough apart to tell them apart. */
+  beads: { x: number; z: number; share: number }[];
   height(x: number, z: number): number;
 }
 
@@ -36,7 +38,7 @@ function decode(file: File): Float32Array {
 
 /** The optimizer takes large steps first and tiny ones later. This spaces the
  * points evenly, so that scrolling moves the camera at a steady speed. */
-function resample(file: File, count: number): PathPoint[] {
+function measurePath(file: File, count: number, gap: number) {
   const points = file.path.map(([u, v]) => [u * EXTENT, v * EXTENT] as const);
   const along = [0];
   for (let i = 1; i < points.length; i++) {
@@ -44,8 +46,14 @@ function resample(file: File, count: number): PathPoint[] {
     along.push(along[i - 1]! + Math.hypot(b[0] - a[0], b[1] - a[1]));
   }
   const total = along.at(-1)!;
+  let last = 0;
+  const beads = points.flatMap(([x, z], k) => {
+    if (k === 0 || along[k]! - last < gap) return [];
+    last = along[k]!;
+    return [{ x, z, share: last / total }];
+  });
   let i = 0;
-  return Array.from({ length: count }, (_, k) => {
+  const path: PathPoint[] = Array.from({ length: count }, (_, k) => {
     const target = (k / (count - 1)) * total;
     while (i < points.length - 2 && along[i + 1]! < target) i++;
     const f = Math.min(1, (target - along[i]!) / (along[i + 1]! - along[i]! || 1));
@@ -57,6 +65,7 @@ function resample(file: File, count: number): PathPoint[] {
       loss: mix(file.losses[i]!, file.losses[i + 1]!),
     };
   });
+  return { path, beads };
 }
 
 export function createLandscape(file: File): Landscape {
@@ -72,7 +81,7 @@ export function createLandscape(file: File): Landscape {
     const far = at(i, j + 1) * (1 - f) + at(i + 1, j + 1) * f;
     return (near * (1 - g) + far * g) * RELIEF;
   };
-  return { size, heights, path: resample(file, 400), height };
+  return { size, heights, ...measurePath(file, 400, 0.17), height };
 }
 
 async function load(): Promise<Landscape> {

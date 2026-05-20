@@ -1,8 +1,10 @@
 import { Canvas, type ThreeEvent, useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
+import { createGlass } from "./glass";
 import { journey, skyAt } from "./journey";
 import { EXTENT, type Landscape, loadLandscape, pointAt, RELIEF } from "./landscape";
+import { createTrail } from "./trail";
 
 const COLOURS = /* glsl */ `
   vec3 lossColour(float h) {
@@ -35,6 +37,8 @@ const TERRAIN_VERTEX = /* glsl */ `
 const TERRAIN_FRAGMENT = /* glsl */ `
   uniform vec3 uSky;
   uniform float uCurrent;
+  uniform vec3 uBall;
+  uniform float uReach;
   varying float vLevel;
   varying vec3 vWorld;
   varying vec3 vNormal;
@@ -62,30 +66,19 @@ const TERRAIN_FRAGMENT = /* glsl */ `
     float near = abs(vLevel - uCurrent) / max(fwidth(vLevel), 1e-5);
     colour = mix(colour, vec3(1.0), 0.95 * (1.0 - smoothstep(1.0, 2.2, near)));
 
+    // The ball throws a shadow and a warm light on the ground around it.
+    vec3 off = vWorld - uBall;
+    float shadow = length(off.xz - vec2(0.16, 0.14));
+    colour *= 1.0 - 0.45 * exp(-shadow * shadow * 16.0);
+    colour += vec3(1.0, 0.62, 0.22) * 0.55 * exp(-dot(off, off) * 2.4);
+
     float edge = max(abs(vWorld.x), abs(vWorld.z)) / ${EXTENT.toFixed(1)};
     float haze = smoothstep(9.0, 26.0, distance(cameraPosition, vWorld)) * 0.75;
-    haze = max(haze, smoothstep(0.72, 0.99, edge));
-    gl_FragColor = vec4(mix(colour, uSky, haze), 1.0);
-  }
-`;
-
-const PATH_VERTEX = /* glsl */ `
-  varying float vAlong;
-  void main() {
-    vAlong = uv.x;
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-  }
-`;
-
-const PATH_FRAGMENT = /* glsl */ `
-  uniform float uShare;
-  uniform float uDrawn;
-  varying float vAlong;
-  void main() {
-    if (vAlong > uDrawn) discard;
-    // The part ahead is dashed, the part behind is solid.
-    if (vAlong > uShare && fract(vAlong * 70.0) > 0.45) discard;
-    gl_FragColor = vec4(1.0, 0.824, 0.247, 1.0);
+    // Beyond the first ridge the ground is partly air, so the title that stands
+    // behind the landscape shows through. The edges fade out completely.
+    float air = 0.55 * smoothstep(1.05, 1.4, distance(cameraPosition, vWorld) / uReach);
+    air = max(air, smoothstep(0.72, 0.99, edge));
+    gl_FragColor = vec4(mix(colour, uSky, haze * 0.8), 1.0 - air);
   }
 `;
 
@@ -93,9 +86,9 @@ const PATH_FRAGMENT = /* glsl */ `
  * angles above the ground and around the point, in degrees. The last two
  * numbers move the point right and down, as shares of the screen. */
 const SHOTS = [
-  [0, 10, 25, 208, 0.2, 0.04],
+  [0, 10.5, 20, 208, 0.06, 0.12],
   [0.2, 8, 24, 186, 0.22, 0],
-  [0.5, 7.5, 27, 122, 0.05, 0.33],
+  [0.5, 7.5, 27, 122, 0.07, 0.36],
   [0.78, 7.5, 30, 150, 0.2, 0.06],
   [1, 9.5, 36, 196, 0.2, 0.05],
 ] as const;
@@ -138,6 +131,7 @@ interface Ball {
 const BALLS = 24;
 const LIFE = 9;
 const RADIUS = 0.13;
+const HERO_RADIUS = 0.27;
 
 /** Moves a ball down the measured slope. Returns false once it is gone. */
 function roll(ball: Ball, land: Landscape, dt: number): boolean {
@@ -159,108 +153,122 @@ function roll(ball: Ball, land: Landscape, dt: number): boolean {
 
 function World({ land, small }: { land: Landscape; small: boolean }) {
   const terrain = useTerrain(land, small ? 2 : 1);
-  const { camera, size, invalidate } = useThree();
-  const state = useRef({ share: journey.share, rise: 0, balls: [] as Ball[] });
+  const { camera, gl, size } = useThree();
+  const state = useRef({
+    share: journey.share,
+    rise: 0,
+    time: 0,
+    lean: { x: 0, y: 0 },
+    balls: [] as Ball[],
+  });
   const marker = useRef<THREE.Mesh>(null);
+  const beads = useRef<THREE.InstancedMesh>(null);
   const balls = useRef<THREE.InstancedMesh>(null);
-
-  const tube = useMemo(() => {
-    const points = land.path
-      .filter((_, i) => i % 4 === 0 || i === land.path.length - 1)
-      .map((p) => new THREE.Vector3(p.x, land.height(p.x, p.z) + 0.05, p.z));
-    return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 400, 0.035, 6);
-  }, [land]);
-
+  const glass = useMemo(() => createGlass(gl), [gl]);
+  const trail = useMemo(() => createTrail(land), [land]);
   // Built by hand, because a <shaderMaterial> copies its uniforms and would
   // not see the changes made on every frame.
-  const materials = useMemo(
-    () => ({
-      terrain: new THREE.ShaderMaterial({
+  const ground = useMemo(
+    () =>
+      new THREE.ShaderMaterial({
         vertexShader: TERRAIN_VERTEX,
         fragmentShader: TERRAIN_FRAGMENT,
         uniforms: {
           uSky: { value: new THREE.Vector3() },
           uRise: { value: 0 },
           uCurrent: { value: 1 },
+          uBall: { value: new THREE.Vector3() },
+          uReach: { value: 10 },
         },
         side: THREE.DoubleSide,
+        transparent: true,
       }),
-      path: new THREE.ShaderMaterial({
-        vertexShader: PATH_VERTEX,
-        fragmentShader: PATH_FRAGMENT,
-        uniforms: { uShare: { value: 0 }, uDrawn: { value: 0 } },
-      }),
-    }),
     [],
   );
 
   useEffect(() => {
-    journey.wake = invalidate;
     journey.drop = (x, z) => {
       const list = state.current.balls;
       if (list.length === BALLS) list.shift();
       list.push({ x, z, vx: 0, vz: 0, drop: 2.5, age: 0 });
-      invalidate();
     };
-    invalidate();
     return () => {
-      journey.wake = () => {};
       journey.drop = () => {};
     };
-  }, [invalidate]);
+  }, []);
 
   useFrame((_, delta) => {
     const now = state.current;
     // The first frame after a pause reports the whole pause.
     const dt = Math.min(delta, 1 / 30);
-    now.rise = Math.min(1, now.rise + dt / 1.8);
-    now.share += (journey.share - now.share) * (1 - Math.exp(-7 * dt));
-    if (Math.abs(journey.share - now.share) < 0.0002) now.share = journey.share;
+    now.time += dt;
+    now.rise = Math.min(1, now.rise + dt / 2.4);
+    now.share += (journey.share - now.share) * (1 - Math.exp(-5 * dt));
+    now.lean.x += (journey.pointer.x - now.lean.x) * (1 - Math.exp(-2 * dt));
+    now.lean.y += (journey.pointer.y - now.lean.y) * (1 - Math.exp(-2 * dt));
 
-    const { uniforms: surface } = materials.terrain;
-    const { uniforms: trail } = materials.path;
-    const rise = 1 - (1 - now.rise) ** 3;
+    const rise = 1 - (1 - now.rise) ** 4;
     const point = pointAt(land.path, now.share);
-    const ground = land.height(point.x, point.z);
-    surface.uRise!.value = rise;
-    surface.uCurrent!.value = ground / RELIEF;
+    const level = land.height(point.x, point.z);
     const [r, g, b] = skyAt(now.share);
-    surface.uSky!.value.set(r / 255, g / 255, b / 255);
-    trail.uShare!.value = now.share;
-    trail.uDrawn!.value = THREE.MathUtils.smoothstep(now.rise, 0.55, 1) * 1.001;
+    ground.uniforms.uSky!.value.set(r / 255, g / 255, b / 255);
+    ground.uniforms.uRise!.value = rise;
+    ground.uniforms.uCurrent!.value = level / RELIEF;
+    trail.material.uniforms.uShare!.value = now.share;
+    trail.material.uniforms.uTime!.value = now.time;
+    trail.material.uniforms.uRise!.value = rise;
 
     const { distance, above, around, right, down } = shotAt(now.share);
-    const [up, turn] = [THREE.MathUtils.degToRad(above), THREE.MathUtils.degToRad(around)];
-    const reach = distance * (small ? 1.25 : 1) * (1 + 0.25 * (1 - rise));
+    // The view drifts slowly and leans a little towards the pointer.
+    const up = THREE.MathUtils.degToRad(above - now.lean.y * 1.5);
+    const turn = THREE.MathUtils.degToRad(around + now.lean.x * 3 + Math.sin(now.time * 0.25) * 1.2);
+    const reach = distance * (small ? 1.25 : 1) * (1 + 0.35 * (1 - rise));
     const x = point.x + reach * Math.cos(up) * Math.cos(turn);
     const z = point.z + reach * Math.cos(up) * Math.sin(turn);
-    camera.position.set(x, Math.max(ground + reach * Math.sin(up), land.height(x, z) + 1), z);
-    camera.lookAt(point.x, ground, point.z);
+    camera.position.set(x, Math.max(level + reach * Math.sin(up), land.height(x, z) + 1), z);
+    camera.lookAt(point.x, level, point.z);
     // Keeps the current point clear of the text, which is on the left on wide
     // screens and at the bottom on narrow ones.
+    ground.uniforms.uReach!.value = reach;
     const { width, height } = size;
+    const lift = 0.22 * THREE.MathUtils.smoothstep(now.share, 0, 0.12);
     (camera as THREE.PerspectiveCamera).setViewOffset(
-      width, height, small ? 0 : -width * right, height * (small ? 0.22 : -down), width, height,
+      width, height, small ? 0 : -width * right, height * (small ? lift : -down), width, height,
     );
 
+    const matrix = new THREE.Matrix4();
+    const place = (mesh: THREE.InstancedMesh, i: number, size: number, at: THREE.Vector3) => {
+      matrix.makeScale(size, size, size).setPosition(at);
+      mesh.setMatrixAt(i, matrix);
+    };
     if (marker.current) {
-      marker.current.position.set(point.x, ground * rise + RADIUS, point.z);
-      marker.current.scale.setScalar(THREE.MathUtils.smoothstep(now.rise, 0.4, 0.7));
+      const size = HERO_RADIUS * THREE.MathUtils.smoothstep(now.rise, 0.25, 0.6);
+      marker.current.position.set(point.x, level * rise + size * 0.92, point.z);
+      marker.current.scale.setScalar(Math.max(size, 1e-4));
+      ground.uniforms.uBall!.value.copy(marker.current.position);
+    }
+    if (beads.current) {
+      land.beads.forEach((bead, i) => {
+        // Steps appear one after another, and the ball takes them in as it passes.
+        const shown = THREE.MathUtils.smoothstep(now.rise * 1.6 - bead.share * 0.6, 0.55, 0.8);
+        const ahead = THREE.MathUtils.smoothstep(bead.share - now.share, 0.012, 0.05);
+        const pulse = 1 + 0.35 * Math.max(0, Math.sin(now.time * 2.2 - bead.share * 26)) ** 8;
+        const size = 0.042 * shown * ahead * pulse;
+        const y = land.height(bead.x, bead.z) * rise + 0.05;
+        place(beads.current!, i, Math.max(size, 1e-5), new THREE.Vector3(bead.x, y, bead.z));
+      });
+      beads.current.instanceMatrix.needsUpdate = true;
     }
     if (balls.current) {
       now.balls = now.balls.filter((ball) => roll(ball, land, dt));
-      const matrix = new THREE.Matrix4();
       now.balls.forEach((ball, i) => {
-        const scale = Math.min(1, (LIFE - ball.age) * 2);
-        matrix.makeScale(scale, scale, scale);
-        matrix.setPosition(ball.x, land.height(ball.x, ball.z) + RADIUS + ball.drop, ball.z);
-        balls.current!.setMatrixAt(i, matrix);
+        const size = RADIUS * Math.min(1, (LIFE - ball.age) * 2);
+        const y = land.height(ball.x, ball.z) + size + ball.drop;
+        place(balls.current!, i, size, new THREE.Vector3(ball.x, y, ball.z));
       });
       balls.current.count = now.balls.length;
       balls.current.instanceMatrix.needsUpdate = true;
     }
-    // Frames are drawn only while something moves.
-    if (now.rise < 1 || now.share !== journey.share || now.balls.length > 0) invalidate();
   });
 
   const onClick = (event: ThreeEvent<MouseEvent>) => {
@@ -269,16 +277,26 @@ function World({ land, small }: { land: Landscape; small: boolean }) {
 
   return (
     <>
-      <hemisphereLight args={["#ffffff", "#ff9a5c", 3.4]} />
-      <mesh geometry={terrain} material={materials.terrain} onClick={onClick} />
-      <mesh geometry={tube} material={materials.path} />
-      <mesh ref={marker}>
-        <sphereGeometry args={[RADIUS * 1.3, 32, 24]} />
-        <meshStandardMaterial color="#ffd23f" roughness={0.35} />
+      <mesh geometry={terrain} material={ground} onClick={onClick} />
+      <mesh geometry={trail.geometry} material={trail.material} renderOrder={1} />
+      <instancedMesh
+        ref={beads}
+        args={[undefined, undefined, land.beads.length]}
+        material={glass}
+        frustumCulled={false}
+      >
+        <sphereGeometry args={[1, 16, 12]} />
+      </instancedMesh>
+      <mesh ref={marker} material={glass}>
+        <sphereGeometry args={[1, 64, 48]} />
       </mesh>
-      <instancedMesh ref={balls} args={[undefined, undefined, BALLS]} frustumCulled={false}>
-        <sphereGeometry args={[RADIUS, 24, 16]} />
-        <meshStandardMaterial color="#ffd23f" roughness={0.35} />
+      <instancedMesh
+        ref={balls}
+        args={[undefined, undefined, BALLS]}
+        material={glass}
+        frustumCulled={false}
+      >
+        <sphereGeometry args={[1, 32, 24]} />
       </instancedMesh>
     </>
   );
@@ -294,8 +312,7 @@ export default function Scene() {
   return (
     <Canvas
       flat
-      frameloop="demand"
-      dpr={[1, small ? 1.5 : 2]}
+      dpr={[1, small ? 1.5 : 1.75]}
       camera={{ fov: 42, near: 0.1, far: 80 }}
       gl={{ antialias: true, alpha: true }}
     >

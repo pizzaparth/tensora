@@ -4,8 +4,8 @@
 export const journey = {
   /** Share of the optimizer's path, from 0 to 1. */
   share: 0,
-  /** Set by the scene. Asks for new frames. */
-  wake: () => {},
+  /** Where the pointer is, from -1 to 1 across the window. */
+  pointer: { x: 0, y: 0 },
   /** Set by the scene. Drops a ball at a place on the terrain. */
   drop: (_x: number, _z: number) => {},
 };
