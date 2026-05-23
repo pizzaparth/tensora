@@ -1,6 +1,6 @@
 // Colours Python code. The samples on this page need no more than this.
 const TOKENS =
-  /(?<comment>#.*)|(?<string>f?"[^"]*")|(?<keyword>\b(?:import|from|as|for|in|print)\b)|(?<number>\b\d+(?:\.\d+)?\b)/g;
+  /(?<comment>#.*)|(?<string>f?"[^"]*")|(?<keyword>\b(?:import|from|as|for|in)\b)|(?<call>\b\w+(?=\())|(?<number>\b\d+(?:\.\d+)?\b)/g;
 
 export function Code({ source, label }: { source: string; label: string }) {
   const parts = [];

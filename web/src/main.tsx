@@ -1,6 +1,8 @@
-import "@fontsource-variable/anybody/wdth.css";
-import "@fontsource-variable/hanken-grotesk/wght.css";
-import "@fontsource-variable/martian-mono/wght.css";
+import "@fontsource-variable/geist-mono/wght.css";
+import "@fontsource-variable/imbue/opsz.css";
+import "@fontsource-variable/instrument-sans/wght.css";
+import "@fontsource-variable/newsreader/opsz-italic.css";
+import "lenis/dist/lenis.css";
 import "./style.css";
 import { createRoot, hydrateRoot } from "react-dom/client";
 import { App } from "./App";
