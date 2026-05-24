@@ -2,6 +2,8 @@
 
 A small deep-learning framework written from scratch, with a Rust engine and a Python API.
 
+A hobby project by **Parth Pancholi**.
+
 **[See the landing page](https://pizzaparth.github.io/tensora/)**: one real training run, drawn as a landscape you scroll down.
 
 <img src="docs/demo.webp" width="446" alt="Terminal recording: a network learns to separate three spiral arms, and its three colored regions bend until each one covers one arm.">

@@ -137,7 +137,9 @@ After the one-time install and the MNIST download, everything works offline.
 - **One continuous shot.** There are no separate section backgrounds. Text is anchored beside the path as the camera passes.
 - **The page colour is the loss.** Terrain and background share one scale, from pale ice at high loss to deep ultramarine at the minimum. Contour lines are drawn in the shader.
 - **A live loss readout.** It shows the recorded loss at the current point on the path, so scroll progress has a real meaning.
-- **Type that responds to slope.** Headlines use a variable-width font that stretches on steep ground and settles on flat ground.
+- **The title stands behind the ridge.** The name fills the width of the page, the landscape hides its lower part, and it sets behind the hills as the visitor scrolls.
+- **Type that responds to slope.** Headlines get heavier on steep ground and lighter on flat ground.
+- **The path is made of steps.** Each bead ahead of the ball is a recorded optimizer step. Behind it, the path is a ribbon of light.
 - **The backward pass.** In the autodiff section the camera stops, the graph lights up from inputs to loss, then gradients travel back along the same edges.
 - **One thing to touch.** Clicking the terrain drops a ball that rolls downhill on the precomputed surface. This is a visual detail, not a playground.
 
@@ -150,9 +152,11 @@ After the one-time install and the MNIST download, everything works offline.
 | Magenta | `#E0368C` | Steep middle |
 | Ultramarine | `#1B1FA8` | Minimum, closing background |
 | Ink | `#12104A` | Text on light ground |
-| Marker | `#FFD23F` | Optimizer path and ball only |
+| Gold | `#FFC53D` | Optimizer path, ball and Tensora's own numbers |
 
-Type: Anybody (variable width) for headlines, Hanken Grotesk for text, and Martian Mono for code only. Text is left-aligned throughout. Everything other than the terrain stays quiet: no cards, no gradient text, no fade-in on every section.
+Type: Imbue for headlines, because its hairlines echo the contour lines. Instrument Sans for text, Newsreader italic for mathematics, and Geist Mono for code only. Text is left-aligned throughout. Dark panels are used only for what belongs in a terminal or an editor.
+
+The page names its author in the header and again in the closing credit: a hobby project by Parth Pancholi.
 
 **Real data.** `scripts/export_landscape.py` takes the recorded weights from the spiral run, finds the two main directions of the training path, and evaluates the loss on a grid around it. The page notes that this is a 2D slice of a higher-dimensional surface. A mathematical stand-in may be used during development but must not ship.
 
@@ -161,7 +165,7 @@ Type: Anybody (variable width) for headlines, Hanken Grotesk for text, and Marti
 - All text is prerendered HTML, readable before or without WebGL.
 - 3D code loads after the text. Phones get a lower-resolution terrain.
 - Reduced motion, or no WebGL, gives a still render of the landscape and normal scrolling.
-- Scrolling is never hijacked. Keyboard navigation and text contrast hold at every depth.
+- The mouse wheel glides slowly (Lenis). Keyboard, touch and the scroll bar keep their normal behaviour, and reduced motion turns the glide off. Text contrast holds at every depth.
 
 ## 5. Testing
 
