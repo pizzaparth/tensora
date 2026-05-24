@@ -7,8 +7,8 @@ folder=$(mktemp -d)
 trap 'git worktree remove --force "$folder"' EXIT
 git worktree add --force --detach "$folder" >/dev/null
 source=$(git rev-parse --short HEAD)
-if git fetch origin gh-pages 2>/dev/null; then
-  git -C "$folder" checkout -q -B gh-pages FETCH_HEAD
+if git fetch -q origin +gh-pages:refs/remotes/origin/gh-pages 2>/dev/null; then
+  git -C "$folder" checkout -q -B gh-pages origin/gh-pages
 else
   git -C "$folder" checkout -q --orphan gh-pages
 fi
