@@ -252,6 +252,10 @@ h2,
   text-wrap: pretty;
 }
 
+.text .output {
+  max-width: none;
+}
+
 /* Panels hold what you would see in a terminal or an editor. */
 
 .panel {
