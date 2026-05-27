@@ -27,9 +27,10 @@ Array = npt.NDArray[np.float64]
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--web", default="web", help="folder of the landing page")
-parser.add_argument("--grid", type=int, default=161, help="points along each side")
+parser.add_argument("--grid", type=int, default=351, help="points along each side")
 parser.add_argument("--steps", type=int, default=400)
 parser.add_argument("--margin", type=float, default=1.2, help="space around the path")
+parser.add_argument("--reach", type=float, default=2.8, help="how far the surroundings go")
 options = parser.parse_args()
 
 ts.manual_seed(0)
@@ -75,7 +76,7 @@ explained = float((singular[:2] ** 2).sum() / (singular**2).sum())
 
 lowest, highest = path.min(axis=0), path.max(axis=0)
 centre, half = (lowest + highest) / 2, float((highest - lowest).max()) / 2 * (1 + options.margin)
-axis = np.linspace(-half, half, options.grid)
+axis = np.linspace(-half, half, options.grid) * options.reach
 
 
 def at(u: float, v: float) -> float:
@@ -87,6 +88,9 @@ surface = np.array([[at(u, v) for u in axis] for v in axis])
 # Heights are stored as 16-bit steps on a logarithmic scale.
 logs = np.log(surface)
 bottom, top = float(logs.min()), float(logs.max())
+# The colors follow the part around the path. The surroundings may rise above it.
+near = logs[np.ix_(np.abs(axis) <= half, np.abs(axis) <= half)]
+scale = (top - bottom) / (float(near.max()) - bottom)
 steps = np.round((logs - bottom) / (top - bottom) * 65535).astype("<u2")
 
 
@@ -137,8 +141,10 @@ facts = {
 }
 landscape = {
     "size": options.grid,
+    "reach": options.reach,
+    "scale": round(scale, 5),
     "heights": base64.b64encode(steps.tobytes()).decode(),
-    # Positions run from -1 to 1 across the grid.
+    # Positions run from -1 to 1 across the part around the path.
     "path": [[round(float(c), 4) for c in point] for point in (path - centre) / half],
     "losses": [round(value, 5) for value in losses],
 }

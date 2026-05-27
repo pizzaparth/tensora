@@ -2,13 +2,17 @@
 
 interface File {
   size: number;
+  /** Size of the whole surface, where the part around the path is 1. */
+  reach: number;
+  /** Highest value, where the highest one around the path is 1. */
+  scale: number;
   heights: string;
   path: [number, number][];
   losses: number[];
 }
 
-/** World units from the centre of the terrain to its edge. */
-export const EXTENT = 10;
+/** World units from the centre to the edge of the part around the path. */
+const NEAR = 10;
 /** World units between the lowest and the highest loss. */
 export const RELIEF = 5.2;
 
@@ -21,7 +25,9 @@ export interface PathPoint {
 
 export interface Landscape {
   size: number;
-  /** Heights from 0 to 1, row by row. */
+  /** World units from the centre of the surface to its edge. */
+  extent: number;
+  /** Heights row by row. Around the path they run from 0 to 1. */
   heights: Float32Array;
   /** Points at equal distances along the path of the optimizer. */
   path: PathPoint[];
@@ -33,13 +39,15 @@ export interface Landscape {
 function decode(file: File): Float32Array {
   const bytes = Uint8Array.from(atob(file.heights), (c) => c.charCodeAt(0));
   const view = new DataView(bytes.buffer);
-  return Float32Array.from({ length: file.size ** 2 }, (_, i) => view.getUint16(i * 2, true) / 65535);
+  return Float32Array.from({ length: file.size ** 2 }, (_, i) => {
+    return (view.getUint16(i * 2, true) / 65535) * file.scale;
+  });
 }
 
 /** The optimizer takes large steps first and tiny ones later. This spaces the
  * points evenly, so that scrolling moves the camera at a steady speed. */
 function measurePath(file: File, count: number, gap: number) {
-  const points = file.path.map(([u, v]) => [u * EXTENT, v * EXTENT] as const);
+  const points = file.path.map(([u, v]) => [u * NEAR, v * NEAR] as const);
   const along = [0];
   for (let i = 1; i < points.length; i++) {
     const [a, b] = [points[i - 1]!, points[i]!];
@@ -71,9 +79,10 @@ function measurePath(file: File, count: number, gap: number) {
 export function createLandscape(file: File): Landscape {
   const { size } = file;
   const heights = decode(file);
+  const extent = NEAR * file.reach;
   const height = (x: number, z: number) => {
-    const u = Math.min(size - 1.001, Math.max(0, ((x / EXTENT + 1) / 2) * (size - 1)));
-    const v = Math.min(size - 1.001, Math.max(0, ((z / EXTENT + 1) / 2) * (size - 1)));
+    const u = Math.min(size - 1.001, Math.max(0, ((x / extent + 1) / 2) * (size - 1)));
+    const v = Math.min(size - 1.001, Math.max(0, ((z / extent + 1) / 2) * (size - 1)));
     const [i, j] = [Math.floor(u), Math.floor(v)];
     const [f, g] = [u - i, v - j];
     const at = (a: number, b: number) => heights[b * size + a]!;
@@ -81,7 +90,7 @@ export function createLandscape(file: File): Landscape {
     const far = at(i, j + 1) * (1 - f) + at(i + 1, j + 1) * f;
     return (near * (1 - g) + far * g) * RELIEF;
   };
-  return { size, heights, ...measurePath(file, 400, 0.17), height };
+  return { size, extent, heights, ...measurePath(file, 400, 0.17), height };
 }
 
 async function load(): Promise<Landscape> {

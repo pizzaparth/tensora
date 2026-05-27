@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { createGlass } from "./glass";
 import { journey, skyAt } from "./journey";
-import { EXTENT, type Landscape, loadLandscape, pointAt, RELIEF } from "./landscape";
+import { type Landscape, loadLandscape, pointAt, RELIEF } from "./landscape";
 import { createTrail } from "./trail";
 
 const COLOURS = /* glsl */ `
@@ -39,6 +39,7 @@ const TERRAIN_FRAGMENT = /* glsl */ `
   uniform float uCurrent;
   uniform vec3 uBall;
   uniform float uReach;
+  uniform float uFar;
   varying float vLevel;
   varying vec3 vWorld;
   varying vec3 vNormal;
@@ -59,8 +60,11 @@ const TERRAIN_FRAGMENT = /* glsl */ `
     colour += 0.16 * pow(1.0 - max(dot(n, view), 0.0), 3.0);
 
     vec3 line = vLevel > 0.5 ? vec3(0.071, 0.063, 0.290) : vec3(0.914, 0.933, 0.969);
-    colour = mix(colour, line, 0.20 * contour(vLevel * 60.0, 0.5));
-    colour = mix(colour, line, 0.50 * contour(vLevel * 12.0, 0.8));
+    // Lines close to the viewer step back, because text stands there.
+    float away = distance(cameraPosition, vWorld);
+    float calm = mix(0.2, 1.0, smoothstep(0.5, 0.85, away / uReach));
+    colour = mix(colour, line, 0.20 * calm * contour(vLevel * 60.0, 0.5));
+    colour = mix(colour, line, 0.50 * calm * contour(vLevel * 12.0, 0.8));
 
     // Every point on this line has the loss that the readout shows.
     float near = abs(vLevel - uCurrent) / max(fwidth(vLevel), 1e-5);
@@ -72,13 +76,14 @@ const TERRAIN_FRAGMENT = /* glsl */ `
     colour *= 1.0 - 0.45 * exp(-shadow * shadow * 16.0);
     colour += vec3(1.0, 0.62, 0.22) * 0.55 * exp(-dot(off, off) * 2.4);
 
-    float edge = max(abs(vWorld.x), abs(vWorld.z)) / ${EXTENT.toFixed(1)};
-    float haze = smoothstep(9.0, 26.0, distance(cameraPosition, vWorld)) * 0.75;
+    // The surface dissolves into the air long before it ends.
+    float haze = 0.8 * smoothstep(9.0, 26.0, away);
+    float gone = smoothstep(uFar * 0.55, uFar, away);
     // Beyond the first ridge the ground is partly air, so the title that stands
-    // behind the landscape shows through. The edges fade out completely.
-    float air = 0.55 * smoothstep(1.05, 1.4, distance(cameraPosition, vWorld) / uReach);
-    air = max(air, smoothstep(0.72, 0.99, edge));
-    gl_FragColor = vec4(mix(colour, uSky, haze * 0.8), 1.0 - air);
+    // behind the landscape shows through.
+    float air = 0.55 * smoothstep(1.05, 1.4, away / uReach);
+    air = max(air, gone);
+    gl_FragColor = vec4(mix(colour, uSky, max(haze * 0.8, gone)), 1.0 - air);
   }
 `;
 
@@ -104,7 +109,7 @@ function shotAt(share: number) {
 function useTerrain(land: Landscape, every: number) {
   return useMemo(() => {
     const count = Math.floor((land.size - 1) / every) + 1;
-    const geometry = new THREE.PlaneGeometry(EXTENT * 2, EXTENT * 2, count - 1, count - 1);
+    const geometry = new THREE.PlaneGeometry(land.extent * 2, land.extent * 2, count - 1, count - 1);
     geometry.rotateX(-Math.PI / 2);
     const position = geometry.getAttribute("position") as THREE.BufferAttribute;
     const level = new Float32Array(position.count);
@@ -148,7 +153,7 @@ function roll(ball: Ball, land: Landscape, dt: number): boolean {
   ball.vz = (ball.vz - 7 * slopeZ * dt) * drag;
   ball.x += ball.vx * dt;
   ball.z += ball.vz * dt;
-  return ball.age < LIFE && Math.max(Math.abs(ball.x), Math.abs(ball.z)) < EXTENT * 0.95;
+  return ball.age < LIFE && Math.max(Math.abs(ball.x), Math.abs(ball.z)) < land.extent * 0.95;
 }
 
 function World({ land, small }: { land: Landscape; small: boolean }) {
@@ -179,6 +184,7 @@ function World({ land, small }: { land: Landscape; small: boolean }) {
           uCurrent: { value: 1 },
           uBall: { value: new THREE.Vector3() },
           uReach: { value: 10 },
+          uFar: { value: 30 },
         },
         side: THREE.DoubleSide,
         transparent: true,

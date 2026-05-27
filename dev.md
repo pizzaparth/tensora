@@ -158,7 +158,7 @@ Type: Imbue for headlines, because its hairlines echo the contour lines. Instrum
 
 The page names its author in the header and again in the closing credit: a hobby project by Parth Pancholi.
 
-**Real data.** `scripts/export_landscape.py` takes the recorded weights from the spiral run, finds the two main directions of the training path, and evaluates the loss on a grid around it. The page notes that this is a 2D slice of a higher-dimensional surface. A mathematical stand-in may be used during development but must not ship.
+**Real data.** `scripts/export_landscape.py` takes the recorded weights from the spiral run, finds the two main directions of the training path, and evaluates the loss on a grid around it. The page notes that this is a 2D slice of a higher-dimensional surface. The grid reaches 2.8 times further than the part around the path, so the surface fades into the distance before its edge comes into view. Colours follow the inner part only.
 
 **Quality floor**
 
