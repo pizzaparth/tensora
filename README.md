@@ -109,7 +109,9 @@ cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 ruff format --check . && ruff check . && mypy && pytest
 ```
 
-Tests that compare with PyTorch are skipped unless it is installed (`pip install --group reference`). The tests also run every example in this file and in the tutorial. The landing page is in [web](web), and [dev.md](dev.md) holds the plan and its progress.
+Tests that compare with PyTorch are skipped unless it is installed (`pip install --group reference`). The tests also run every example in this file and in the tutorial. [dev.md](dev.md) holds the plan and its progress.
+
+The landing page is in [web](web). To put it on Vercel, import the repository and keep the default settings: [vercel.json](vercel.json) has the rest. `npm run deploy` in `web` publishes it on GitHub Pages.
 
 ## License
 

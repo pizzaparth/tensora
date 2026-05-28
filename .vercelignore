@@ -1,0 +1,13 @@
+# The landing page needs web, docs, examples and benchmarks. Nothing else is
+# uploaded. A leading slash means the folder at the root only: web/scripts stays.
+/.venv
+/target
+/crates
+/python
+/tests
+/scripts
+/web/dist
+node_modules
+.mypy_cache
+.pytest_cache
+.ruff_cache
