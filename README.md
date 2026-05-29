@@ -111,7 +111,7 @@ ruff format --check . && ruff check . && mypy && pytest
 
 Tests that compare with PyTorch are skipped unless it is installed (`pip install --group reference`). The tests also run every example in this file and in the tutorial. [dev.md](dev.md) holds the plan and its progress.
 
-The landing page is in [web](web). To put it on Vercel, import the repository and keep the default settings: [vercel.json](vercel.json) has the rest. `npm run deploy` in `web` publishes it on GitHub Pages.
+The landing page is in [web](web). To put it on Vercel, import the repository, keep `./` as the root directory and choose **Other** as the application preset. [vercel.json](vercel.json) has the rest. `npm run deploy` in `web` publishes it on GitHub Pages.
 
 ## License
 

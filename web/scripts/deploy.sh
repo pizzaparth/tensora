@@ -15,6 +15,8 @@ fi
 git -C "$folder" rm -rfq --ignore-unmatch .
 cp -R dist/. "$folder"
 touch "$folder/.nojekyll"
+# Vercel builds the page from main, so it should ignore this branch.
+echo '{ "git": { "deploymentEnabled": false } }' > "$folder/vercel.json"
 git -C "$folder" add --all
 git -C "$folder" commit -q -m "deploy: landing page from $source"
 git -C "$folder" push origin gh-pages
