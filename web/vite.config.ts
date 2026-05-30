@@ -1,9 +1,8 @@
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
-// Link previews need the full address of the page. Vercel provides its own.
-const host = process.env.VERCEL_PROJECT_PRODUCTION_URL;
-const site = host ? `https://${host}/` : "https://pizzaparth.github.io/tensora/";
+// Link previews need the full address of the page.
+const site = "https://pizzatensora.vercel.app/";
 
 export default defineConfig({
   // Relative paths work at any address: a domain, or a folder on GitHub Pages.
