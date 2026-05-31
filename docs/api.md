@@ -311,7 +311,6 @@ dicts, so nothing has to be registered.
 - `named_parameters()`: Every parameter with its path. One used in two places appears once.
 - `state_dict()`: Current values of all parameters and buffers.
 - `train(mode=True)`: Switch between training and evaluation behaviour.
-- `training`: Returns True when the argument is true, False otherwise. The builtins True and False are the only two instances of the class bool. The class bool is a subclass of the class int, and cannot be subclassed.
 
 ### mse_loss
 
@@ -392,8 +391,6 @@ Scales each step by running averages of the gradient and its square.
 `weight_decay` is an L2 penalty that goes through the averages. AdamW
 applies it to the weights directly, which usually works better.
 
-- `decoupled`: Returns True when the argument is true, False otherwise. The builtins True and False are the only two instances of the class bool. The class bool is a subclass of the class int, and cannot be subclassed.
-- `slots`: Built-in immutable sequence.
 - `update(index, value, grad)`: New value of parameter number `index`.
 
 ### AdamW
@@ -401,8 +398,6 @@ applies it to the weights directly, which usually works better.
 `AdamW(parameters, lr=0.001, betas=(0.9, 0.999), eps=1e-08, weight_decay=0.01)`
 
 Adam with weight decay applied directly to the weights.
-
-- `decoupled`: Returns True when the argument is true, False otherwise. The builtins True and False are the only two instances of the class bool. The class bool is a subclass of the class int, and cannot be subclassed.
 
 ### clip_grad_norm
 
@@ -425,7 +420,6 @@ Optional linear warm-up, then a smooth fall to `floor` times the first lr.
 
 Base class. A subclass names its state and defines `update`.
 
-- `slots`: Built-in immutable sequence.
 - `state_dict()`: Everything needed to continue: step count, lr and running averages.
 - `step()`: Update every parameter that has a gradient.
 - `update(index, value, grad)`: New value of parameter number `index`.
@@ -442,7 +436,6 @@ Base class. A subclass defines `factor`, which multiplies the first lr.
 
 Stochastic gradient descent with optional momentum and L2 penalty.
 
-- `slots`: Built-in immutable sequence.
 - `update(index, value, grad)`: New value of parameter number `index`.
 
 ### StepDecay

@@ -60,7 +60,9 @@ def members(cls: type) -> list[str]:
     lines = []
     for name, member in sorted(vars(cls).items()):
         documented = inspect.getdoc(member)
-        if name.startswith("_") or not documented:
+        # A plain value, such as a flag, would show the documentation of its type.
+        described = inspect.isroutine(member) or inspect.isdatadescriptor(member)
+        if name.startswith("_") or not documented or not described:
             continue
         call = "" if inspect.isdatadescriptor(member) else signature(member)
         summary = " ".join(documented.split("\n\n")[0].split())
