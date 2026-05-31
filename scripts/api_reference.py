@@ -4,6 +4,7 @@ python scripts/api_reference.py          # write the file
 python scripts/api_reference.py --check  # fail if the file is out of date
 """
 
+import difflib
 import inspect
 import re
 import sys
@@ -92,7 +93,10 @@ def render() -> str:
 if __name__ == "__main__":
     text = render()
     if "--check" in sys.argv:
-        if OUTPUT.read_text(encoding="utf-8") != text:
+        saved = OUTPUT.read_text(encoding="utf-8")
+        if saved != text:
+            changes = difflib.unified_diff(saved.splitlines(), text.splitlines(), lineterm="", n=0)
+            print("\n".join(changes))
             sys.exit("docs/api.md is out of date: run scripts/api_reference.py")
     else:
         OUTPUT.write_text(text, encoding="utf-8")
