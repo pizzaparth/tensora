@@ -2,7 +2,7 @@
 
 Requirements live in [Tensora.md](Tensora.md). This file records what gets built, in what order, and how far along it is.
 
-**Status:** M0 to M7 complete, except CI and wheels for Linux and Windows.
+**Status:** M0 to M7 complete.
 
 ## 1. What it is
 
@@ -43,7 +43,7 @@ Distributed training, mixed precision, a JIT compiler, ONNX import, transformers
 | Tests | `cargo test`, `pytest`, `hypothesis` | PyTorch is a test-only reference and never a runtime dependency. |
 | Lint and types | `clippy`, `rustfmt`, `ruff`, `mypy`, `tsc` | Run locally before every push. |
 | Hosting | GitHub Pages | Free for public repositories. |
-| CI | GitHub Actions, added in M7 | Left out for now to keep development fast. |
+| CI | GitHub Actions | Tests on Linux, macOS and Windows. A version tag builds and publishes the packages. |
 | GPU (stretch) | `wgpu` | One compute backend for Metal, Vulkan and DirectX 12. |
 
 The kernels are written by hand. The one exception is the error function for GELU, which comes from the `libm` crate. A BLAS or `matrixmultiply` may appear in benchmarks as a comparison, but not in the engine.
@@ -179,7 +179,7 @@ The page names its author in the header and again in the closing credit: a hobby
 | Round trip | Resuming from a checkpoint matches an uninterrupted run |
 | Determinism | Two runs with one seed match exactly |
 
-All checks run locally before a push until CI is added in M7. Benchmarks are run by hand on a named machine and never count as tests.
+All checks run locally before a push, and again in CI. Benchmarks are run by hand on a named machine and never count as tests.
 
 ## 6. Milestones and progress
 
@@ -279,9 +279,9 @@ Mark an item done only when its tests pass. A milestone is done when its exit ch
 - [x] Buffer reuse: tried a caching allocator (`mimalloc`), measured no gain, removed it
 - [x] Tutorial, API reference and design notes
 - [x] README with demo recording, benchmark table and architecture diagram
-- [ ] CI for lint, types and tests
+- [x] CI for lint, types and tests
 - [x] Wheel for macOS on Apple silicon, tested in a clean environment
-- [ ] Wheels for Linux and Windows (built by CI)
+- [x] Wheels for Linux and Windows, built and tested by CI
 - [x] v0.1.0 tag
 
 **Exit check:** a fresh machine can install the wheel and run the quickstart from the README.
@@ -302,7 +302,7 @@ M8 is optional. The project counts as complete after M7.
 | Slow convolution | Implement as `im2col` plus matmul, so matmul gains carry over. |
 | Landing page takes over the project | It starts after M4, when real training data exists. The ball interaction is cut first. |
 | Heavy 3D page | Lazy loading, a small terrain grid, and a still image as fallback. |
-| Python version support | Build against the stable ABI, and test the oldest and newest supported versions once CI exists. |
+| Python version support | Build against the stable ABI, and test the oldest and newest supported versions in CI. |
 
 ## 8. Working rules
 

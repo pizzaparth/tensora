@@ -13,8 +13,12 @@ dynamic = ["version"]
 dependencies = ["numpy>=2", "rich>=13"]
 keywords = ["deep-learning", "autodiff", "tensor", "rust"]
 classifiers = [
-    "Development Status :: 2 - Pre-Alpha",
+    "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
+    "Intended Audience :: Education",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
     "Programming Language :: Python :: 3",
     "Programming Language :: Rust",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
@@ -25,7 +29,10 @@ classifiers = [
 tensora = "tensora.cli:main"
 
 [project.urls]
+Homepage = "https://pizzatensora.vercel.app/"
 Repository = "https://github.com/pizzaparth/tensora"
+Documentation = "https://github.com/pizzaparth/tensora/blob/main/docs/tutorial.md"
+Changelog = "https://github.com/pizzaparth/tensora/blob/main/CHANGELOG.md"
 
 [dependency-groups]
 dev = ["hypothesis", "maturin>=1.9,<2", "mypy", "pytest", "ruff"]

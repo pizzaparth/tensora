@@ -1,12 +1,14 @@
 # Tensora
 
+[![Check](https://github.com/pizzaparth/tensora/actions/workflows/check.yml/badge.svg)](https://github.com/pizzaparth/tensora/actions/workflows/check.yml)
+
 A small deep-learning framework written from scratch, with a Rust engine and a Python API.
 
 A hobby project by **Parth Pancholi**.
 
 **[See the landing page](https://pizzatensora.vercel.app/)**: one real training run, drawn as a landscape you scroll down.
 
-<img src="docs/demo.webp" width="446" alt="Terminal recording: a network learns to separate three spiral arms, and its three colored regions bend until each one covers one arm.">
+<img src="https://raw.githubusercontent.com/pizzaparth/tensora/main/docs/demo.webp" width="446" alt="Terminal recording: a network learns to separate three spiral arms, and its three colored regions bend until each one covers one arm.">
 
 `tensora demo spiral` trains this network in your terminal.
 
@@ -17,10 +19,17 @@ A hobby project by **Parth Pancholi**.
 
 ## Install
 
-You need [Rust](https://rustup.rs) 1.88 or newer and Python 3.11 or newer.
+Download the wheel for your system from the [latest release](https://github.com/pizzaparth/tensora/releases/latest) and install it with `pip install <file>`. There are wheels for Linux, macOS and Windows, for Python 3.11 or newer.
+
+To build from source instead, install [Rust](https://rustup.rs) 1.88 or newer:
 
 ```bash
 pip install git+https://github.com/pizzaparth/tensora
+```
+
+Then start with the demo:
+
+```bash
 tensora demo spiral
 ```
 
@@ -63,7 +72,7 @@ loss.backward()
 print(w.grad)  # tensor([-10., -30.], dtype=float32)
 ```
 
-The [tutorial](docs/tutorial.md) goes from single tensors to a trained image classifier. The [examples](examples) are complete programs, and the [API reference](docs/api.md) lists everything.
+The [tutorial](https://github.com/pizzaparth/tensora/blob/main/docs/tutorial.md) goes from single tensors to a trained image classifier. The [examples](https://github.com/pizzaparth/tensora/tree/main/examples) are complete programs, and the [API reference](https://github.com/pizzaparth/tensora/blob/main/docs/api.md) lists everything.
 
 ## How it works
 
@@ -74,7 +83,7 @@ flowchart LR
     ops --> cpu["CPU kernels<br>blocked matrix product,<br>threads"]
 ```
 
-Everything right of the first box is Rust, with no `unsafe` code. The [design notes](docs/design.md) explain the decisions: why tensors never change, how `backward` finds its order, and what made matrix multiplication ten times faster. Models are stored in a [documented file format](docs/file-format.md) that cannot run code when loaded.
+Everything right of the first box is Rust, with no `unsafe` code. The [design notes](https://github.com/pizzaparth/tensora/blob/main/docs/design.md) explain the decisions: why tensors never change, how `backward` finds its order, and what made matrix multiplication ten times faster. Models are stored in a [documented file format](https://github.com/pizzaparth/tensora/blob/main/docs/file-format.md) that cannot run code when loaded.
 
 ## Benchmarks
 
@@ -102,17 +111,17 @@ pip install --group dev
 maturin develop --release
 ```
 
-These checks have to pass before a commit:
+These checks have to pass before a commit. GitHub Actions repeats them on Linux, macOS and Windows:
 
 ```bash
 cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 ruff format --check . && ruff check . && mypy && pytest
 ```
 
-Tests that compare with PyTorch are skipped unless it is installed (`pip install --group reference`). The tests also run every example in this file and in the tutorial. [dev.md](dev.md) holds the plan and its progress.
+Tests that compare with PyTorch are skipped unless it is installed (`pip install --group reference`). The tests also run every example in this file and in the tutorial. [dev.md](https://github.com/pizzaparth/tensora/blob/main/dev.md) holds the plan and its progress.
 
-The landing page is in [web](web). To put it on Vercel, import the repository, keep `./` as the root directory and choose **Other** as the application preset. [vercel.json](vercel.json) has the rest. `npm run deploy` in `web` publishes it on GitHub Pages.
+The landing page is in [web](https://github.com/pizzaparth/tensora/tree/main/web). To put it on Vercel, import the repository, keep `./` as the root directory and choose **Other** as the application preset. [vercel.json](https://github.com/pizzaparth/tensora/blob/main/vercel.json) has the rest. `npm run deploy` in `web` publishes it on GitHub Pages.
 
 ## License
 
-[MIT](LICENSE)
+[MIT](https://github.com/pizzaparth/tensora/blob/main/LICENSE)
